@@ -1,9 +1,10 @@
 # Biathlon VR (Godot 4.8 / OpenXR)
 
-Cross-platform **Godot 4.8 OpenXR** biathlon VR game targeting:
+Cross-platform **Godot 4.8 OpenXR VR-only** biathlon game targeting:
 - **Windows (x86_64)** — PCVR via SteamVR / OpenXR
 - **Valve Steam Frame (Linux ARM64 / SteamOS)** — Native ARM64 standalone builds with dynamic foveated rendering
-- **Desktop Fallback** — Playable on a standard monitor with mouse & keyboard when no headset is attached
+
+An OpenXR VR headset is required to play. Launching the game without an active OpenXR headset displays a VR-headset-required screen.
 
 ## Race setup
 
@@ -47,46 +48,43 @@ Choose **Practice** or press **3** while offline. You start on your mat with pol
 
 The small chart overlays shots relative to each target center. The middle ring marks the target radius. Mint dots are hits, orange dots are misses and a white ring marks the newest shot. Off-chart shots stay at the edge. Fire once the set is over, with a click or the right trigger, to change the wind for the next set. Practice does not affect race records.
 
-## Pacing
+## Pacing & Skiing Techniques
 
-The blue circuit is 400 m long. It leaves the arch past the penalty loop, climbs through the forest to a hairpin in the east, follows a long back leg to the summit about 7 m above the range, then twists down past the grandstands into the stadium. Its character is modelled on the biathlon trails at Antholz in South Tyrol, at a fraction of their size. Aim for roughly one complete stroke per second. Alternating your weight from side to side during timed pushes earns a small bonus. The HUD shows energy, signed grade and strokes per minute. **Sync** indicates a consistent rhythm. Coast to recover or follow within roughly 1–5 m behind a racer on the same loop to **Draft**. An all-out effort raises your pulse and makes it harder to steady the rifle, so ease off over the last 50 m before the range. Tuck on the descent to cut drag: crouch with your hands at your chest in VR, or hold **S** on desktop. Turning hard across the trail scrubs off speed.
+The blue circuit is 400 m long. It leaves the arch past the penalty loop, climbs through the forest to a hairpin in the east, follows a long back leg to the summit about 7 m above the range, then twists down past the grandstands into the stadium. Its character is modelled on the biathlon trails at Antholz in South Tyrol, at a fraction of their size.
 
-Range wind gusts lift and turn the flags. A supported rifle and smaller prone stance motion reduce wobble. Check the impact feedback, adjust the rear sight and watch for other players changing its settings. The finish board separates skiing, range and penalty times. Later races show the difference from your personal best at each lap split.
+Master all five VR cross-country skiing techniques:
+- **Double Poling**: sweep both hands back and down together for explosive acceleration on flats and sprints.
+- **Diagonal Stride**: alternate left and right arm strokes for superior climbing torque and lower fatigue on uphill grades.
+- **Skate Skiing**: combine rhythmic side-to-side head/body sway with poling for high top speed on flats and sweeping turns.
+- **Aero Tuck**: crouch with both hands tucked to your chest on descents to cut air drag dramatically and build downhill speed.
+- **Snowplow Brake**: flare both hands/poles wide out to the sides to scrub speed smoothly before hairpins and the shooting range.
 
-## Racing
+The HUD shows energy, signed grade, active technique, strokes per minute, and **Flow** combo. Coast to recover or follow within roughly 1–5 m behind a racer on the same loop to **Draft**. An all-out effort raises your pulse and makes it harder to steady the rifle, so ease off or brake before the range. Tactile VR controller haptics give physical feedback for left/right pole plants, snow carving, drafting slipstream, bolt clicks, magazine snaps, rifle recoil, and steel target hits.
 
-1. Follow the blue 400 m course. Look where you want to ski. Sweep both hands back and down together, then recover forward. Longer, better synchronized strokes add more speed, and faster repetition offsets drag. Effort raises your heart rate and rifle sway.
-2. You glide to a stop beside the range, just before your highlighted numbered mat. Walk to it and put down both poles. Draw the rifle, insert a five-round magazine, then pull and close the bolt before each shot.
-3. Align the rear aperture and front ring around a black target. Wind flags show crosswind. Each stage alternates between smaller prone and larger standing targets. Physical posture is optional. Only your own bank scores.
-4. After five shots the rifle stows automatically. Collect your poles where they landed, step back onto the trail and ski on through the arch. Ski one orange 75 m loop for every target left black, then start the next lap. The last lap passes the range and ends under the arch. The clock runs through shooting, retrieval and penalties.
-5. The finish board ranks completed times. Circuit records are saved separately in `user://biathlon_circuit_times.cfg`. Bests from the shorter 250 m course of version 0.1 stay in the file but are not compared.
+## Controls (OpenXR VR)
 
-## Controls
-
-| Action | OpenXR | Desktop |
-| --- | --- | --- |
-| Menu | Point right hand and press trigger | Click or use 1 / 2 / 4 for race, B for bots, H / J to host or join |
-| Breath microphone | Select Breath mic in menu, click left stick to disable | N |
-| Practice | Select Practice, left X changes pulse or starts next set | 3, then P |
-| Menu navigation | Point and press trigger | Arrow keys and Enter, Escape to go back |
-| Tuck on descents | Crouch with hands at chest | Hold S or Ctrl |
-| Ski and steer | Double pole and look, right stick to turn | Hold W or tap Space, steer with mouse |
-| Walk at range | Left stick or room-scale movement | WASD |
-| Place / recover pole pair | Left X | P |
-| Draw rifle | Right grip behind right shoulder | G |
-| Take out the old magazine | Left grip on the magazine under the receiver, pull down, let go | L |
-| Load magazine | Left grip on a magazine in the right side of the stock, push it up into the well | L |
-| Cycle bolt | Left grip on gold handle, pull back 7 cm then push forward | B twice |
-| Aim and fire | Support fore-end with left hand, right trigger fires | Hold right mouse to brace, aim with mouse, left click to fire |
-| Adjust sights | Flick right stick | Arrow keys |
-| Tackle nearby skier | Left trigger on track | T |
-| Slap nearby rifle | Hit it with a free hand, or left trigger | T |
-| Change nearby rival's sights | Grip a knob of their rear sight and twist: top for elevation, right side for windage | C for windage, V for elevation, Shift reverses |
-| Throw nearby dropped poles | Grip them, swing and let go, or right B | X, Shift reverses sideways direction |
-| Shoot a rival | Aim at them from your mat | Same |
-| Cycle foveation | Right A | F |
-| Race menu: continue, restart, settings, leave | Left Y or Menu | Escape or M |
-| Restart offline | In the race menu | R |
+| Action | OpenXR VR |
+| --- | --- |
+| Menu | Point right hand and press trigger |
+| Breath microphone | Select Breath mic in menu, click left stick to disable |
+| Practice | Select Practice, left X changes pulse or starts next set |
+| Ski techniques | Double pole (both hands), Diagonal stride (alternating hands), Skate (sway + pole), Aero tuck (crouch + hands to chest), Snowplow brake (flare hands wide) |
+| Steer & turn | Look where you want to ski, right stick to snap/smooth turn |
+| Walk at range | Left stick or room-scale movement |
+| Place / recover pole pair | Left X |
+| Draw rifle | Right grip behind right shoulder |
+| Take out the old magazine | Left grip on the magazine under the receiver, pull down, let go |
+| Load magazine | Left grip on a magazine in the right side of the stock, push it up into the well |
+| Cycle bolt | Left grip on gold handle, pull back 7 cm then push forward |
+| Aim and fire | Support fore-end with left hand (virtual stock bracing), right trigger fires |
+| Adjust sights | Flick right stick |
+| Tackle nearby skier | Left trigger on track |
+| Slap nearby rifle | Hit it with a free hand, or left trigger |
+| Change nearby rival's sights | Grip a knob of their rear sight and twist: top for elevation, right side for windage |
+| Throw nearby dropped poles | Grip them, swing and let go, or right B |
+| Shoot a rival | Aim at them from your mat |
+| Cycle foveation | Right A |
+| Race menu: continue, restart, settings, leave | Left Y or Menu |
 
 The race menu never ends anything until you choose **Leave to main menu**. It stops the clock offline. A LAN race goes on behind it.
 

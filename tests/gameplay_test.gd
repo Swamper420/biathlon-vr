@@ -23,13 +23,6 @@ func _check(condition: bool, message: String) -> void:
 		push_error(message)
 
 
-func _press(code: Key) -> void:
-	var event := InputEventKey.new()
-	event.keycode = code
-	event.pressed = true
-	game._unhandled_input(event)
-
-
 func _run() -> void:
 	_tuck()
 	_dropout()
@@ -189,18 +182,18 @@ func _trail() -> void:
 func _pause() -> void:
 	game.start_race()
 	game._process(.1)
-	_press(KEY_ESCAPE)
+	game.vr_sim_button("menu_button", true)
 	var before := [game.race_time,game.heart_rate_bpm,game.field.elapsed]
-	_check(game.paused and game._menu_root.visible and game._menu_root.pages.page == "pause","Escape pauses a solo race")
+	_check(game.paused and game._menu_root.visible and game._menu_root.pages.page == "pause","Menu button pauses a solo race")
 	game._process(2)
-	_press(KEY_P)
+	game.vr_sim_button("ax_button", true)
 	game.simulate_ski_push()
 	_check(before == [game.race_time,game.heart_rate_bpm,game.field.elapsed] and game.ski_velocity == 0,"Nothing moves while paused")
-	_press(KEY_ESCAPE)
+	game.vr_sim_button("menu_button", true)
 	game._process(.1)
-	_check(not game.paused and game.race_time > before[0],"Escape resumes")
-	_press(KEY_M)
-	_check(game.paused and game.state == game.GameState.SKIING,"The menu key does not end the race")
+	_check(not game.paused and game.race_time > before[0],"Menu button resumes")
+	game.vr_sim_button("by_button", true)
+	_check(game.paused and game.state == game.GameState.SKIING,"Left Y does not end the race")
 	game._on_menu_action("settings")
 	game._on_menu_action("back")
 	_check(game._menu_root.pages.page == "pause","Settings lead back to the race menu")
@@ -345,6 +338,20 @@ func _headset() -> void:
 	for i in 90:
 		game._process(1.0/90)
 	_check(game.tuck.amount < .1 and "controllers" in game._hud.content.hint,"Lost controllers release the tuck and tell the player")
+	_track(trackers[0],Vector3(-.2,1.2,-.3))
+	_track(trackers[1],Vector3(.2,1.2,-.3))
+	var snap := game._snapshot()
+	_check(snap.has("lhand") and snap.has("rhand") and snap.has("head") and snap.has("head_h") and snap.has("tech") and snap.has("item") and snap.has("fall_t"),
+		"VR snapshot carries real hand poses and avatar state")
+	_check(not game.has_method("_unhandled_input"),"Desktop keyboard/mouse fallback removed")
+	game.return_to_menu()
+	game.vr_required_blocked = true
+	game._show_vr_required_notice()
+	game.start_race("sprint")
+	_check(game.is_vr_required_screen_shown() and game.state == game.GameState.MENU,"VR-headset-required notice blocks starting without headset")
+	game.vr_required_blocked = false
+	if game._vr_notice_layer:
+		game._vr_notice_layer.hide()
 	GameSettings.values.clear()
 	for i in 200:
 		game._process(1.0/90)

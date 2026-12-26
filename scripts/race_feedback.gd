@@ -71,7 +71,7 @@ func _watch_place(delta: float, field: Field) -> String:
 	_remember(field,place)
 	overtaken.emit(rival)
 	if place == 1:
-		banner("INTO THE LEAD","You passed %s" % rival if rival else "",true)
+		banner("INTO THE LEAD","Passed %s — hold the line!" % rival if rival else "Leading the pack!",true)
 		return ""
 	if gained:
 		return "Passed %s   •   P%d" % [rival,place] if rival else "Up to P%d" % place

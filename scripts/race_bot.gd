@@ -58,7 +58,8 @@ func _init(course: BiathlonCourse, slot: int, offset: float, title := "", mode :
 	_line = _athlete.line
 	speed = _level.pace * _athlete.pace * _rng.randf_range(.985,1.015)
 	snapshot = {"pos": course.track_position(0, lateral), "yaw": -PI/2,
-		"ski": true, "down": false, "prone": false, "fallen": false,
+		"ski": true, "down": false, "prone": false, "fallen": false, "fall_t": 0.0,
+		"tech": "idle", "tuck": 0.0, "carve": 0.0,
 		"poles": Vector3.ZERO, "gun": Transform3D.IDENTITY, "drawn": false,
 		"sights": Vector2i.ZERO, "hits": 0, "time": 0.0, "lap": 1, "progress": 0.0}
 
@@ -110,9 +111,17 @@ func tick(course: BiathlonCourse, delta: float, elapsed: float, laps: int, id :=
 		return
 	down_for -= delta
 	snapshot.fallen = down_for > .7
+	snapshot.fall_t = maxf(0.0, down_for)
 	if phase == Phase.SHOOT:
+		snapshot.tech = "prone_shoot" if snapshot.prone else "stand_shoot"
+		snapshot.tuck = 0.0
+		snapshot.carve = 0.0
 		swing.step(delta)
 		_aim(course,elapsed)
+	elif phase in [Phase.APPROACH, Phase.RECOVER, Phase.RETURN]:
+		snapshot.tech = "walk"
+		snapshot.tuck = 0.0
+		snapshot.carve = 0.0
 	if phase != Phase.TRACK:
 		heart = lerpf(heart,82,1-exp(-delta*.05))
 	delay -= delta
@@ -162,8 +171,10 @@ func _ski(course: BiathlonCourse, delta: float, elapsed: float, laps: int, human
 	var length := course.stop_at(lane) if shooting else CoursePath.length(penalty)
 	var hill := Motion.grade_at(distance,penalty)
 	var effort := lerpf(_athlete.start,_athlete.finish,(lap-1+(1.0 if penalty else distance/CoursePath.LAP))/laps)
-	if lap == laps and distance > 290:
-		effort += .035 + .05*maxf(0,_athlete.finish-1)*energy
+	# Exciting pack battle & final sprint kick on the home stretch.
+	if lap == laps and distance > 265:
+		var kick := smoothstep(265.0, 360.0, distance)
+		effort += (0.045 + 0.065 * maxf(0.0, _athlete.finish - 0.95) * energy) * kick
 	var easing := shooting and length-distance < 55
 	if easing:
 		effort -= .13*_athlete.patience
@@ -174,13 +185,32 @@ func _ski(course: BiathlonCourse, delta: float, elapsed: float, laps: int, human
 	var lead := clampf((Logbook.metres(progress())-Logbook.metres(human))/70,-1,1)
 	var target: float = speed*effort*(1-hill*.013*_athlete.climb)*(.93+.07*energy)
 	target *= 1 - (_level.wait*lead if lead > 0 else _level.chase*lead)
-	target *= 1 + .035*traffic.shelter
+	target *= 1 + .045*traffic.shelter
 	target += .28*sin(elapsed*.8+lane)
+	var prev_lat := lateral
 	target = _steer(target,delta)
 	pace = move_toward(pace,target,delta*(3.65 if target > pace else 7.0))
 	distance = minf(length,distance + pace*Motion.line_gain(distance,lateral,penalty)*delta)
 	snapshot.pos = course.track_position(distance,lateral,penalty)
 	snapshot.yaw = Vector3.FORWARD.signed_angle_to(course.track_direction(distance,penalty),Vector3.UP)
+	# Expose expressive skiing posture for 3rd-person avatar animations.
+	var lat_vel := (lateral - prev_lat) / maxf(delta, 0.001)
+	snapshot.carve = clampf(lat_vel * 0.65, -1.0, 1.0)
+	if hill < -2.8 and pace > 6.0:
+		snapshot.tech = "tuck"
+		snapshot.tuck = clampf((-hill - 2.0) / 5.0, 0.4, 1.0)
+	elif hill > 2.2:
+		snapshot.tech = "diagonal_stride"
+		snapshot.tuck = 0.0
+	elif pace > 8.6 and absf(hill) <= 2.2:
+		snapshot.tech = "skate"
+		snapshot.tuck = 0.0
+	elif pace > 1.0:
+		snapshot.tech = "double_pole"
+		snapshot.tuck = 0.0
+	else:
+		snapshot.tech = "idle"
+		snapshot.tuck = 0.0
 	if distance < length:
 		return
 	if shooting:

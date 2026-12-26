@@ -241,23 +241,6 @@ func _feed(delta: float, gun: Transform3D, rifle: BiathlonRifle) -> void:
 	_place(0, delta, "magazine", gun * Transform3D(magazine.basis * turn, magazine * MAGAZINE_AT), _bend(PINCH, PINCH, 1, 1), Vector3(.25, 0, 0))
 
 
-func _desktop(delta: float, rifle: BiathlonRifle, poles: bool) -> void:
-	if rifle.visible and rifle.in_hands():
-		_hold_rifle(delta, rifle, false)
-		var gun := rifle.visual_transform()
-		if rifle.manipulating() == "magazine":
-			_feed(delta, gun, rifle)
-		else:
-			_place(0, delta, "fore", gun * _fore_end(), _bend(CRADLE, CRADLE, 1, 1), Vector3(-.85, -.12, 0))
-	elif poles and rifle.visible and is_instance_valid(skier) and skier.visible:
-		for hand in 2:
-			var pole: Transform3D = skier.rig.get_bone_global_pose(skier.rig.find_bone("pole%d" % hand))
-			_hold_pole(hand, delta, skier.rig.global_transform * pole)
-	else:
-		_drop(0)
-		_drop(1)
-
-
 func _tracked(hand: int, delta: float, controller: XRController3D, poles: bool) -> void:
 	if not controller.get_is_active():
 		_drop(hand)
@@ -273,9 +256,9 @@ func _tracked(hand: int, delta: float, controller: XRController3D, poles: bool) 
 func tick(delta: float, camera: Camera3D, left: XRController3D, right: XRController3D, vr: bool, rifle: BiathlonRifle, poles_in_hand: bool) -> void:
 	# Skin close to the origin to keep millimetres on a course this size.
 	_rig.global_transform = Transform3D(Basis.IDENTITY, camera.global_position)
-	# Nobody tracks the elbows, so a headset shows short gauntlets instead of loose arms.
-	_sleeve = .10 if vr else 1.0
-	if vr:
+	# VR-only short gauntlets so elbows never float disconnectedly.
+	_sleeve = .10
+	if vr and left and right:
 		var poles := poles_in_hand and rifle.visible
 		if rifle.visible and rifle.drawn:
 			_hold_rifle(delta, rifle, true)
@@ -294,5 +277,6 @@ func tick(delta: float, camera: Camera3D, left: XRController3D, right: XRControl
 			_tracked(0, delta, left, poles)
 			_tracked(1, delta, right, poles)
 	else:
-		_desktop(delta, rifle, poles_in_hand)
+		_drop(0)
+		_drop(1)
 	_rig.visible = _task[0] != "" or _task[1] != ""

@@ -156,6 +156,8 @@ func _painting() -> void:
 	var states := {
 		"bare skiing": {"place": "P1 / 1","title": "","progress": 0.0,"prompt": "","hint": "","alert": false},
 		"skiing": ski,
+		"skate flow": ski.merged({"technique": "skate","flow": 0.85,"flow_combo": 5}),
+		"snowplow brake": ski.merged({"technique": "brake"}),
 		"map and gaps": ski.merged({"map": spots,"gaps": gaps,"drafting": true,"rhythm": 1.0}),
 		"penalty": ski.merged({"penalties": 5,"title": "PENALTY ×5","map": spots},true),
 		"countdown": ski.merged({"countdown": "3"}),
