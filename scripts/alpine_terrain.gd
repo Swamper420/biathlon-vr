@@ -82,10 +82,13 @@ func _height(x: float, z: float, progress: float, lateral: float) -> float:
 		if r > 80:
 			y += _alps(fposmod(atan2(x, CENTER.z - z), TAU), r, x, z, roll)
 	y = lerpf(rise, y * open, smoothstep(0, 2.2 + 5 * open, off))
-	# Ploughed banks start where the trail leaves the stadium.
+	# Sculpted ploughed snowbanks start where the trail leaves the stadium,
+	# with wind-carved crest roll along the outer shoulders.
 	var bank := smoothstep(30, 40, progress) * (1 - smoothstep(328, 338, progress))
-	if off < 4:
-		y += bank * (0.42 + 0.13 * sin(progress * 0.62)) * smoothstep(0, 0.9, off) * (1 - smoothstep(1.0, 4.0, off))
+	if off < 4.2:
+		var crest := 0.48 + 0.14 * sin(progress * 0.62) + 0.06 * cos(progress * 1.45 + lateral * 0.3)
+		var shape := smoothstep(0.0, 0.85, off) * (1.0 - smoothstep(1.15, 4.2, off))
+		y += bank * crest * shape
 	return y
 
 

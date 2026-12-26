@@ -11,11 +11,13 @@ const FRONT_HINGE := Vector3(0, -0.0185, -0.018) # Folds down, out of the sight 
 const REAR_HINGE := Vector3(-0.0185, 0, -0.012)
 const HANDLE := 0.052 # Knob to pivot.
 
-const WALNUT := Color("b06a38")
+const WALNUT := Color("a86334")
+const BIRCH := Color("d6a46c")
 const STEEL := Color("c3ccd6")
-const DARK := Color("2a3442")
+const BLUED := Color("1f2b3a")
+const DARK := Color("26303d")
 const RUBBER := Color("151b26")
-const GOLD := Color("f2a22c")
+const GOLD := Color("f2a832")
 const MINT := Color("22e6b3")
 const NAVY := Color("173a63")
 
@@ -136,39 +138,59 @@ func _body(rows: Array, sides := 18, tints := PackedColorArray()) -> void:
 
 
 func _stock() -> void:
-	forge.paint(WALNUT, 0, .36, 1)
-	# Slim fore-end, swelling into the palm rest below the action.
-	_body([[-.445, .010, .006, .006, 2.4, 1.0], [-.442, .010, .015, .013, 2.6, .9], [-.425, .007, .0215, .019, 3.0, .85],
+	forge.paint(WALNUT, 0, .34, 1)
+	# Slim contoured fore-end with laminated birch/walnut tonal transitions, swelling into palm rest below the action.
+	var stock_rows := [[-.445, .010, .006, .006, 2.4, 1.0], [-.442, .010, .015, .013, 2.6, .9], [-.425, .007, .0215, .019, 3.0, .85],
 		[-.36, .003, .0245, .024, 3.2, .80], [-.27, .002, .0250, .026, 3.4, .80], [-.20, .001, .0255, .028, 3.6, .84],
 		[-.165, -.003, .0265, .032, 3.8, .88], [-.085, -.003, .0265, .032, 3.8, .88], [-.055, .003, .0258, .025, 3.6, .86],
 		[-.015, .004, .0245, .024, 3.2, .84], [.02, .003, .0225, .024, 2.9, .86], [.055, -.003, .0195, .022, 2.6, .92],
 		[.09, -.013, .0180, .021, 2.5, .95], [.13, -.023, .0172, .021, 2.6, .92], [.17, -.028, .0168, .022, 2.8, .88],
-		[.23, -.031, .0165, .025, 3.0, .84], [.30, -.035, .0165, .031, 3.0, .82], [.335, -.038, .0165, .036, 3.0, .82]], 20)
-	# Pistol grip with a swell for the palm.
+		[.23, -.031, .0165, .025, 3.0, .84], [.30, -.035, .0165, .031, 3.0, .82], [.335, -.038, .0165, .036, 3.0, .82]]
+	var stock_tints := PackedColorArray()
+	for i in stock_rows.size():
+		var t := float(i) / float(stock_rows.size() - 1)
+		stock_tints.append(WALNUT.lerp(BIRCH, 0.28 * sin(t * PI * 3.0) * 0.5 + 0.16))
+	_body(stock_rows, 20, stock_tints)
+	# Ergonomic contoured pistol grip with palm swell & stippled side panels.
 	var grip: Array[PackedVector3Array] = []
-	for row: Array in [[.004, .021, .0155, .024], [-.018, .025, .0150, .0225], [-.036, .031, .0178, .0232], [-.056, .038, .0192, .0245],
-			[-.076, .046, .0180, .0238], [-.094, .052, .0172, .0250], [-.104, .056, .0190, .0290], [-.108, .058, .0150, .0240]]:
+	for row: Array in [[.004, .021, .0155, .024], [-.018, .025, .0150, .0225], [-.036, .031, .0182, .0235], [-.056, .038, .0198, .0248],
+			[-.076, .046, .0182, .0240], [-.094, .052, .0174, .0252], [-.104, .056, .0195, .0292], [-.108, .058, .0150, .0240]]:
 		grip.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3(0, .25, 1).normalized() * row[3], 16, 2.5))
 	forge.upright = true
 	forge.loft(grip)
 	forge.upright = false
+	# Dark stippled rubber palm grip inlay on both sides of the pistol grip.
+	forge.paint(RUBBER, 0.0, .88)
+	for side in [-1, 1]:
+		forge.smooth_box(_at(Vector3(side * .0175, -.054, .039), Basis(Vector3.RIGHT, .36)), Vector3(.0035, .052, .024), .0014, 10, 3.2)
 	# Lower strut leaves a thumbhole and carries the hook side of the butt.
+	forge.paint(WALNUT, 0, .34, 1)
 	var strut: Array[PackedVector3Array] = []
 	for row: Array in [[.055, -.096, .0125, .009], [.10, -.099, .0110, .0085], [.17, -.099, .0105, .0085], [.25, -.092, .0115, .011], [.335, -.080, .0135, .021]]:
 		strut.append(Forge.section(Vector3(0, row[1], row[0]), Vector3.RIGHT * row[2], Vector3.UP * row[3], 12, 2.8))
 	forge.loft(strut)
-	# Hand rail and stop below the fore-end.
-	forge.paint(DARK, .75, .36)
-	forge.box(_at(Vector3(0, -.0255, -.315)), Vector3(.017, .007, .205), .002)
-	forge.box(_at(Vector3(0, -.031, -.405)), Vector3(.030, .010, .018), .003)
-	forge.paint(GOLD, .55, .34)
-	forge.lathe(_at(Vector3(0, -.036, -.405), Basis(Vector3.RIGHT, -PI * .5)), PackedVector2Array([Vector2(0, .0065), Vector2(.002, .0065)]), 10)
-	# Slim inlays catch the light along both flanks.
+	# Anschutz-style aluminum fore-end accessory rail, hand stop & sling swivel studs.
+	forge.paint(BLUED, .84, .30)
+	forge.smooth_box(_at(Vector3(0, -.0255, -.315)), Vector3(.017, .007, .205), .0018, 12, 4.0)
+	forge.smooth_box(_at(Vector3(0, -.031, -.405)), Vector3(.030, .010, .018), .0025, 12, 3.5)
+	forge.paint(GOLD, .68, .28)
+	forge.lathe(_at(Vector3(0, -.036, -.405), Basis(Vector3.RIGHT, -PI * .5)), PackedVector2Array([Vector2(0, .0065), Vector2(.002, .0065)]), 12)
+	# Front & rear machined steel sling swivel studs with rings.
+	forge.paint(STEEL, .92, .22)
+	for stud_pos: Vector3 in [Vector3(0, -.031, -.428), Vector3(0, -.098, .285)]:
+		forge.cylinder(_at(stud_pos, Basis(Vector3.RIGHT, -PI * .5)), .008, .0038, .0032, 10, .0008)
+		forge.ring(_at(stud_pos + Vector3(0, -.009, 0), Basis(Vector3.UP, PI * .5)), .0032, .0050, .0022, 14)
+	# Slim gold & birch contrast inlays plus ventilation slots along both fore-end flanks.
+	forge.paint(GOLD, .62, .32)
 	for side in [-1, 1]:
 		forge.box(_at(Vector3(side * .0247, .0125, -.31)), Vector3(.0015, .003, .19), .0005)
+	forge.paint(RUBBER, 0.1, .75)
+	for z in [-.38, -.345, -.31, -.275, -.24]:
+		for side in [-1, 1]:
+			forge.smooth_box(_at(Vector3(side * .0248, .002, z)), Vector3(.0020, .0075, .022), .0008, 8, 3.0)
 	# Rack for the spare magazines.
-	forge.paint(DARK, .55, .42)
-	forge.box(_at(Vector3(.027, -.014, -.2035), Basis(Vector3.BACK, .30)), Vector3(.009, .008, .100), .002)
+	forge.paint(BLUED, .78, .36)
+	forge.smooth_box(_at(Vector3(.027, -.014, -.2035), Basis(Vector3.BACK, .30)), Vector3(.009, .008, .100), .002, 10, 4.0)
 	forge.box(_at(Vector3(.0275, -.040, -.2035), Basis(Vector3.BACK, .30)), Vector3(.004, .006, .100), .0015)
 
 
@@ -247,21 +269,29 @@ func _action() -> void:
 
 func _barrel(front: Vector3) -> void:
 	var bore := _at(Vector3(0, .045, 0))
-	forge.paint(STEEL, .92, .26)
-	forge.lathe(bore, PackedVector2Array([Vector2(.160, .0125), Vector2(.166, .0138), Vector2(.215, .0132), Vector2(.232, .0108)]), 20)
-	forge.fluted(bore, .232, .575, .0108, .0086, 10)
-	forge.lathe(bore, PackedVector2Array([Vector2(.575, .0102), Vector2(.655, .0100)]), 20)
-	forge.paint(DARK, .82, .32)
-	forge.lathe(bore, PackedVector2Array([Vector2(.655, .0118), Vector2(.658, .0132), Vector2(.690, .0132), Vector2(.697, .0115), Vector2(.697, .0045), Vector2(.670, .0045)]), 20)
-	forge.paint(GOLD, .6, .32)
-	forge.lathe(bore, PackedVector2Array([Vector2(.6625, .0136), Vector2(.6655, .0136)]), 20, PackedColorArray(), false)
-	# Slim column, clamp and globe around the front element.
-	forge.paint(DARK, .8, .34)
+	# Match-grade blued-steel tapered barrel with brushed flutes & muzzle crown.
+	forge.paint(BLUED, .92, .24)
+	forge.lathe_smooth(bore, PackedVector2Array([Vector2(.160, .0132), Vector2(.166, .0142), Vector2(.215, .0134), Vector2(.232, .0110)]), 20)
+	forge.paint(Color("344354"), .94, .22)
+	forge.fluted(bore, .232, .575, .0110, .0088, 10)
+	forge.paint(BLUED, .92, .24)
+	forge.lathe_smooth(bore, PackedVector2Array([Vector2(.575, .0106), Vector2(.655, .0098)]), 20)
+	# Muzzle collar & snow-cover boss with recessed crown.
+	forge.paint(DARK, .86, .28)
+	forge.lathe(bore, PackedVector2Array([Vector2(.655, .0118), Vector2(.658, .0134), Vector2(.690, .0134), Vector2(.697, .0116), Vector2(.697, .0045), Vector2(.670, .0045)]), 20)
+	forge.paint(GOLD, .72, .26)
+	forge.lathe(bore, PackedVector2Array([Vector2(.6625, .0138), Vector2(.6655, .0138)]), 20, PackedColorArray(), false)
+	# Slim dovetail column, clamp and front sight globe tunnel.
+	forge.paint(BLUED, .84, .30)
 	forge.lathe(bore, PackedVector2Array([Vector2(.624, .0128), Vector2(.626, .0142), Vector2(.650, .0142), Vector2(.652, .0128)]), 16)
-	forge.box(_at(Vector3(0, front.y - .0285, front.z)), Vector3(.0075, .026, .020), .002)
-	forge.paint(RUBBER, .2, .7)
-	forge.ring(_at(front), .0160, .0180, .032, 40)
+	forge.smooth_box(_at(Vector3(0, front.y - .0285, front.z)), Vector3(.0078, .026, .021), .0016, 10, 4.0)
+	forge.paint(RUBBER, .25, .65)
+	forge.ring(_at(front), .0160, .0182, .034, 40)
+	# Machined silver retaining collar on the rear of the front sight tunnel.
+	forge.paint(STEEL, .92, .22)
+	forge.ring(_at(front + Vector3.BACK * .016), .0164, .0185, .0024, 32)
 	# The insert frames a 50 m target with an even rim of white around it.
+	forge.paint(RUBBER, .2, .7)
 	forge.ring(_at(front), .0066, .0080, .0016, 40)
 	for side in [-1, 1]:
 		forge.box(_at(front + Vector3.RIGHT * side * .0121), Vector3(.0086, .0014, .0012), .0002)
@@ -326,16 +356,20 @@ func _moving() -> void:
 
 
 func _cartridge_box(base: Color, full: bool) -> void:
-	forge.paint(Color("76838f"), .85, .30)
-	forge.box(_at(Vector3(0, .004, 0)), Vector3(.0175, .072, .044), .0025)
-	forge.paint(RUBBER, .2, .6)
+	# Slightly curved Olympic .22 LR 5-round magazine body with contoured basepad.
+	forge.paint(BLUED, .88, .28)
+	var body_rings: Array[PackedVector3Array] = []
+	for row: Array in [[-.030, .002, .0086, .0215], [-.012, .0005, .0088, .0220], [.010, -.0005, .0088, .0220], [.032, -.0018, .0086, .0215], [.039, -.0022, .0080, .0205]]:
+		body_rings.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3.BACK * row[3], 12, 4.2))
+	forge.loft(body_rings, false, true)
+	forge.paint(RUBBER, .2, .65)
 	for side in [-1, 1]:
-		forge.box(_at(Vector3(side * .0087, .006, .004)), Vector3(.0010, .044, .005), .0004)
-	forge.paint(base, .1, .5)
-	forge.box(_at(Vector3(0, -.035, 0)), Vector3(.0215, .010, .050), .003)
+		forge.box(_at(Vector3(side * .0088, .006, .003)), Vector3(.0010, .042, .005), .0004)
+	forge.paint(base, .15, .44)
+	forge.smooth_box(_at(Vector3(0, -.035, .002)), Vector3(.0215, .010, .050), .0026, 12, 3.8)
 	if full:
-		forge.paint(Color("e8bd5a"), .9, .25)
-		forge.lathe(_at(Vector3(0, .0425, .014)), PackedVector2Array([Vector2(0, .0030), Vector2(.020, .0030), Vector2(.026, .0012)]), 8)
+		forge.paint(Color("e8bd5a"), .92, .22)
+		forge.lathe_smooth(_at(Vector3(0, .0425, .012)), PackedVector2Array([Vector2(0, .0030), Vector2(.020, .0030), Vector2(.026, .0012)]), 10)
 
 
 ## An empty magazine on its own, for the one that lands on the mat.
