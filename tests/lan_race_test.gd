@@ -100,6 +100,8 @@ func _run() -> void:
 	guest.field.act(1,"shoot",{})
 	if not await _wait("A shot host goes down for everyone",func(): return host.fallen > 0 and guest.field.racers[1].fallen):
 		return
+	if not await _wait("3rd-person avatar animates fallen pose",func(): return guest.field.views[1].is_fallen()):
+		return
 	guest.open_menu()
 	await create_timer(.2).timeout
 	if guest.paused or not guest.lan.connected or host.field.racers.size() < 6:

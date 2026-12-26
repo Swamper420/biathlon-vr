@@ -62,6 +62,8 @@ var _quality := 1
 func setup(environment: Environment, sun: DirectionalLight3D) -> void:
 	_environment = environment
 	_sun = sun
+	# Lock the sun to world space so turning XROrigin3D never rotates shadows or sky lighting.
+	_sun.top_level = true
 	_sky = environment.sky.sky_material
 	for node in get_parent().get_children():
 		if node is BiathlonCourse:
@@ -105,34 +107,51 @@ func apply(preset: int, quality: int) -> void:
 	var look := PRESETS[preset]
 	_quality = quality
 	var toward: Vector3 = look.sun.normalized()
-	_sun.basis = Basis.looking_at(-toward, Vector3.UP)
+	_sun.top_level = true
+	_sun.global_transform = Transform3D(Basis.looking_at(-toward, Vector3.UP), Vector3.ZERO)
 	_sun.light_color = look.sun_color
 	_sun.light_energy = look.sun_energy
 	_sun.shadow_opacity = look.shadow
-	_sun.shadow_blur = 0.55 if quality else 0.4
-	_sun.directional_shadow_max_distance = 32.0 if quality else 16.0
-	RenderingServer.directional_shadow_atlas_set_size(2048 if quality else 1024, true)
+	_sun.shadow_blur = 0.55 if quality > 0 else 0.25
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_sun.directional_shadow_max_distance = 32.0 if quality > 0 else 18.0
+	RenderingServer.directional_shadow_atlas_set_size(2048 if quality > 0 else 1024, true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(
+		RenderingServer.SHADOW_QUALITY_SOFT_LOW if quality > 0 else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
+	)
+	var vp := get_viewport()
+	if vp:
+		vp.msaa_3d = Viewport.MSAA_4X if quality > 0 else Viewport.MSAA_2X
+		if vp.use_xr:
+			var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+			if xr and xr.is_initialized() and xr.is_foveation_supported():
+				vp.vrs_mode = Viewport.VRS_XR
+				xr.set_foveation_level(2 if quality > 0 else 3)
+				xr.set_foveation_dynamic(true)
 	_environment.ambient_light_color = look.ambient
 	_environment.ambient_light_energy = look.ambient_energy
 	_environment.fog_light_color = look.haze
 	_environment.fog_density = look.haze_density
 	for key: String in ["zenith", "middle", "haze", "haze_height", "glow", "glow_strength", "disk", "cloud_lit", "cloud_shade", "cover", "softness", "stars", "aurora"]:
 		_sky.set_shader_parameter(key, look[key])
-	_sky.set_shader_parameter("aurora_steps", 9 if quality else 5)
+	_sky.set_shader_parameter("aurora_steps", 9 if quality > 0 else 4)
 	var shared := {"sun_direction": toward}
 	for key: String in ["haze", "haze_density", "mist", "glow", "sparkle", "baked_shadow", "lamps"]:
 		shared[key] = look[key]
 	if _course:
 		_course._scenery.look(shared, toward, quality)
 	var flakes: Array = look.flakes
-	_flakes.multimesh.visible_instance_count = int(flakes[0] * (1.0 if quality else 0.4))
-	_flake_material.set_shader_parameter("size", flakes[1] * (1.0 if quality else 1.25))
+	var flake_count := int(flakes[0] * (1.0 if quality > 0 else 0.3))
+	_flakes.multimesh.visible_instance_count = flake_count
+	_flakes.visible = flake_count > 0
+	_flake_material.set_shader_parameter("size", flakes[1] * (1.0 if quality > 0 else 1.25))
 	_fall = flakes[2]
 	_flake_material.set_shader_parameter("tint", flakes[3])
 	_flake_material.set_shader_parameter("twinkle", flakes[4])
 	_flake_material.set_shader_parameter("sun_direction", toward)
 	_powder.visible = quality > 0
-	_powder_material.set_shader_parameter("tint", look.powder)
+	if _powder.visible:
+		_powder_material.set_shader_parameter("tint", look.powder)
 
 
 func tick(delta: float, camera: Camera3D, wind: Vector3, _speed: float) -> void:
@@ -140,9 +159,11 @@ func tick(delta: float, camera: Camera3D, wind: Vector3, _speed: float) -> void:
 	_drift += (wind * 0.55 + Vector3.DOWN * _fall) * delta
 	# Flake speeds are multiples of a fifth, so five boxes are one full period.
 	_drift = _drift.posmodv(EXTENT * 5)
-	_flake_material.set_shader_parameter("drift", _drift)
-	_powder_material.set_shader_parameter("clock", _clock)
-	_powder_material.set_shader_parameter("gust", wind * 0.8 + Vector3(0.5, 0.06, 0.2))
+	if _flakes.visible:
+		_flake_material.set_shader_parameter("drift", _drift)
+	if _powder.visible:
+		_powder_material.set_shader_parameter("clock", _clock)
+		_powder_material.set_shader_parameter("gust", wind * 0.8 + Vector3(0.5, 0.06, 0.2))
 	if _course:
 		_course._scenery.breeze(0.25 + wind.length() * 0.16)
 	if _clock > _next_gust and _quality > 0 and _course:

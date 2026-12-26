@@ -19,8 +19,11 @@ void vertex() {
 void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	float across = abs(UV.x - 0.5) * 2.0;
-	ALBEDO = vec3(0.50, 0.63, 0.80);
-	ALPHA = depth * (1.0 - smoothstep(0.35, 1.0, across));
+	// Cool-blue shadowed ski trough with crisp sunlit snow lip along the outer rim.
+	float trough = 1.0 - smoothstep(0.32, 0.72, across);
+	float rim = smoothstep(0.55, 0.80, across) * (1.0 - smoothstep(0.80, 1.0, across));
+	ALBEDO = mix(vec3(0.42, 0.58, 0.80), vec3(0.92, 0.96, 1.0), rim * 0.85);
+	ALPHA = depth * max(trough, rim * 0.55);
 }
 
 void light() {

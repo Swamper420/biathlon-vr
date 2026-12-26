@@ -24,8 +24,11 @@ void vertex() {
 	float v = UV.y;
 	float speed = length(wind.xz);
 	vec3 along = speed > .01 ? vec3(wind.x, 0., wind.z) / speed : vec3(1., 0., 0.);
-	float ripple = sin(s * 6.5 - flutter * 1.7 + phase + v);
-	float slope = cos(s * 6.5 - flutter * 1.7 + phase + v);
+	// Dual-frequency traveling wave: broad billow + crisp trailing-edge flutter.
+	float w1 = s * 6.2 - flutter * 1.65 + phase + v * 0.85;
+	float w2 = s * 13.5 - flutter * 3.1 + phase * 1.7 - v * 1.4;
+	float ripple = sin(w1) * 0.78 + sin(w2) * 0.22 * s;
+	float slope = cos(w1) * 0.78 + cos(w2) * 0.35 * s;
 	float shade = 0.;
 	if (mode < .5) {
 		// Same scale as the range briefing: horizontal in a 4 m/s crosswind.
@@ -34,37 +37,43 @@ void vertex() {
 		vec3 rise = along * cos(angle) + vec3(0., sin(angle), 0.);
 		float bend = (.025 + .012 * speed) * (.25 + s);
 		VERTEX = at + fly * s * width + rise * (.5 - v) * drop * (1. - .5 * s)
-			+ vec3(-along.z, 0., along.x) * ripple * bend * 1.6;
-		shade = slope * .11;
+			+ vec3(-along.z, 0., along.x) * ripple * bend * 1.65;
+		shade = slope * .13;
 	} else if (mode < 1.5) {
 		float lift = clamp(.75 + speed * .22 + cheer * .1, 0., 1.5);
 		vec3 fly = along * sin(lift) - vec3(0., cos(lift), 0.);
 		VERTEX = at + fly * s * width - vec3(0., v * drop, 0.)
-			+ vec3(-along.z, 0., along.x) * ripple * s * (.08 + .05 * speed) * width * .5;
-		VERTEX.y += ripple * s * .04;
-		shade = slope * (.08 + .09 * s);
+			+ vec3(-along.z, 0., along.x) * ripple * s * (.085 + .05 * speed) * width * .52;
+		VERTEX.y += ripple * s * .045;
+		shade = slope * (.09 + .11 * s);
 	} else {
-		float sway = sin(flutter * .7 + phase + v * 3. + s * 1.5);
-		VERTEX += normalize(MODEL_MATRIX[2].xyz) * sway * v * (.05 + .03 * speed);
-		shade = cos(flutter * .7 + phase + v * 3. + s * 1.5) * .09 * v;
+		float sway = sin(flutter * .75 + phase + v * 3.2 + s * 1.5) * 0.8 + sin(flutter * 1.8 + phase * 2.1 + v * 6.0) * 0.2;
+		VERTEX += normalize(MODEL_MATRIX[2].xyz) * sway * v * (.055 + .032 * speed);
+		shade = cos(flutter * .75 + phase + v * 3.2 + s * 1.5) * .11 * v;
 	}
-	COLOR.rgb *= .92 + shade;
-	other = INSTANCE_CUSTOM.rgb * (.92 + shade);
+	float fold = .93 + shade;
+	COLOR.rgb *= fold;
+	other = INSTANCE_CUSTOM.rgb * fold;
 	design = floor(mod(code, 10.));
 }
 
 void fragment() {
+	float fw = max(max(fwidth(UV.x), fwidth(UV.y)), 0.004);
 	float mark = 0.;
 	if (design < .5) {
-		mark = step(.68, UV.x);
+		mark = smoothstep(.68 - fw, .68 + fw, UV.x);
 	} else if (design < 1.5) {
-		mark = step(abs(UV.y - .5), .17);
+		mark = 1. - smoothstep(.17 - fw, .17 + fw, abs(UV.y - .5));
 	} else if (design < 2.5) {
-		mark = step(UV.x * .55 + abs(UV.y - .5), .42);
+		mark = 1. - smoothstep(.42 - fw, .42 + fw, UV.x * .55 + abs(UV.y - .5));
 	} else if (design < 3.5) {
-		mark = step(.5, fract((UV.x - UV.y * .4) * 2.5));
+		float diag = fract((UV.x - UV.y * .4) * 2.5);
+		mark = smoothstep(.5 - fw * 2.5, .5 + fw * 2.5, diag);
 	} else {
-		mark = max(step(UV.y, .1), step(abs(UV.y - .62 + abs(UV.x - .5) * .5), .1));
+		float top_bar = 1. - smoothstep(.10 - fw, .10 + fw, UV.y);
+		float chevron = 1. - smoothstep(.10 - fw, .10 + fw, abs(UV.y - .62 + abs(UV.x - .5) * .5));
+		mark = max(top_bar, chevron);
 	}
-	ALBEDO = mix(COLOR.rgb, other, mark) * daylight;
+	// Slight sunlit fabric vibrancy boost along raised folds.
+	ALBEDO = mix(COLOR.rgb, other, mark) * daylight * 1.04;
 }

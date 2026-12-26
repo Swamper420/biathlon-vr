@@ -91,6 +91,7 @@ func build(course: BiathlonCourse) -> void:
 	_podium(kit)
 	_masts(kit)
 	_scoreboard_tower(kit)
+	_finish_crown(kit)
 	kit.commit(self, false)
 	shade.commit(self, true).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	_build_cloth()
@@ -159,22 +160,26 @@ func _stand(kit: Builder, front: Vector3, yaw: float, width: float, rows: int, r
 		var heel := frame * Vector3(x, 0, -depth)
 		var rail := frame * Vector3(x, peak + .6, -depth)
 		var lip := frame * Vector3(x, 1.05, 0)
+		# Modern Nordic timber side cheeks with tubular steel handrails.
 		if side > 0:
-			kit.quad(toe, heel, rail, lip, NAVY)
+			kit.quad(toe, heel, rail, lip, TIMBER)
 		else:
-			kit.quad(heel, toe, lip, rail, NAVY)
-		kit.beam(lip + Vector3.UP*.04, rail + Vector3.UP*.04, .1, SNOW)
+			kit.quad(heel, toe, lip, rail, TIMBER)
+		kit.cylinder(lip + Vector3.UP*.05, rail + Vector3.UP*.05, .055, .055, STEEL, 6)
 	kit.box(Vector3(width + .2, peak + .6, .12), frame * Vector3(0, (peak + .6) * .5, -depth - .06), Color("23486b"), turn)
 	if roofed:
-		var pitch := turn * Basis(Vector3.RIGHT, .13)
-		var high := peak + 2.75
-		kit.box(Vector3(width + .8, .14, depth + .9), frame * Vector3(0, high, -depth*.5), Color("33506d"), pitch)
-		kit.box(Vector3(width + .9, .2, depth + .95), frame * Vector3(0, high + .17, -depth*.5), SNOW, pitch)
-		kit.box(Vector3(width + .8, .34, .08), frame * Vector3(0, high - .33, .42), ORANGE, turn)
+		var pitch := turn * Basis(Vector3.RIGHT, .14)
+		var high := peak + 2.8
+		# Sleek Nordic timber-soffit & cantilevered steel canopy with snow cap.
+		kit.box(Vector3(width + .9, .12, depth + 1.0), frame * Vector3(0, high - .04, -depth*.48), TIMBER, pitch)
+		kit.box(Vector3(width + .95, .14, depth + 1.05), frame * Vector3(0, high + .06, -depth*.48), Color("2c4763"), pitch)
+		kit.box(Vector3(width + 1.0, .20, depth + 1.1), frame * Vector3(0, high + .22, -depth*.48), SNOW, pitch)
+		kit.box(Vector3(width + .95, .30, .09), frame * Vector3(0, high - .30, .48), ORANGE, turn)
+		kit.box(Vector3(width + .95, .08, .11), frame * Vector3(0, high - .48, .48), MINT, turn)
 		for i in 4:
 			var x := (i / 3.0 - .5) * (width - .3)
-			kit.beam(frame * Vector3(x, 0, -depth - .18), frame * Vector3(x, high + .28, -depth - .18), .16, STEEL)
-			kit.beam(frame * Vector3(x, high - .9, -depth - .1), frame * Vector3(x, high - .2, -depth*.35), .1, STEEL)
+			kit.cylinder(frame * Vector3(x, 0, -depth - .18), frame * Vector3(x, high + .26, -depth - .18), .095, .082, STEEL, 6)
+			kit.cylinder(frame * Vector3(x, high - .95, -depth - .12), frame * Vector3(x, high - .16, -depth*.30), .058, .050, STEEL, 6)
 	return spots
 
 
@@ -338,37 +343,51 @@ func _populate(spots: Array[Transform3D], mesh: Mesh) -> void:
 func _booth(kit: Builder) -> void:
 	var p := BOOTH
 	var turn := Basis(Vector3.UP, PI)
-	kit.box(Vector3(6.6, 3.1, 4.6), p + Vector3.UP*1.55, NAVY)
-	kit.box(Vector3(7.0, 2.3, 4.9), p + Vector3.UP*4.25, TIMBER)
-	kit.box(Vector3(7.1, .2, 5.5), p + Vector3(0, 3.1, -.2), SNOW)
-	kit.box(Vector3(7.7, .18, 6.0), p + Vector3(0, 5.5, -.2), Color("33506d"))
-	kit.box(Vector3(7.8, .24, 6.1), p + Vector3(0, 5.7, -.2), SNOW)
+	var roof_tilt := Basis(Vector3.RIGHT, -.08)
+	kit.beveled_box(Vector3(6.6, 3.1, 4.6), p + Vector3.UP*1.55, NAVY, Basis.IDENTITY, .18)
+	kit.beveled_box(Vector3(7.1, 2.35, 5.0), p + Vector3.UP*4.28, TIMBER, Basis.IDENTITY, .16)
+	kit.beveled_box(Vector3(7.3, .22, 5.6), p + Vector3(0, 3.1, -.25), SNOW, Basis.IDENTITY, .06)
+	# Cantilevered Nordic timber-and-steel roof overhang.
+	kit.box(Vector3(8.1, .16, 6.5), p + Vector3(0, 5.58, -.35), Color("2c4763"), roof_tilt)
+	kit.box(Vector3(8.2, .26, 6.6), p + Vector3(0, 5.78, -.35), SNOW, roof_tilt)
+	kit.box(Vector3(8.1, .12, .12), p + Vector3(0, 5.38, -3.52), ORANGE)
+	# Corner steel mullions framing the panoramic broadcast windows.
+	for side in [-1, 1]:
+		kit.cylinder(p + Vector3(side * 3.52, 3.18, -2.52), p + Vector3(side * 3.52, 5.45, -2.52), .07, .07, STEEL, 6)
 	kit.glow = Vector2(1, 0)
 	for i in 4:
-		kit.box(Vector3(1.42, 1.25, .08), p + Vector3((i - 1.5)*1.62, 4.35, -2.47), Color("ffbf64"))
+		kit.box(Vector3(1.42, 1.28, .08), p + Vector3((i - 1.5)*1.62, 4.35, -2.52), Color("ffbf64"))
 	kit.text("BIATHLON VR", p + Vector3(0, 2.25, -2.37), .95, SNOW, turn)
 	kit.text("WORLD SERIES", p + Vector3(0, 1.45, -2.37), .5, MINT, turn)
 	kit.glow = Vector2.ZERO
-	kit.truss(p + Vector3(0, 5.8, .5), p + Vector3(0, 10.4, .5), .36, 6, STEEL)
+	kit.truss(p + Vector3(0, 5.85, .5), p + Vector3(0, 10.6, .5), .36, 6, STEEL)
 
 
 func _podium(kit: Builder) -> void:
 	var p := PODIUM
 	var turn := Basis(Vector3.UP, PI)
-	kit.box(Vector3(6.2, .16, 3.6), p + Vector3(0, .06, .3), Color("9fb7ce"))
+	kit.beveled_box(Vector3(6.4, .18, 3.8), p + Vector3(0, .07, .3), Color("9fb7ce"), Basis.IDENTITY, .12)
 	# From behind the mats the winner stands in the middle, second on the left.
 	for step: Array in [[0.0, .82, "1", Color("ffc93c")], [1.35, .56, "2", Color("d5dee8")], [-1.35, .38, "3", Color("d98a4e")]]:
 		var at := p + Vector3(step[0], step[1]*.5 + .14, 0)
-		kit.box(Vector3(1.3, step[1], 1.15), at, SNOW)
-		kit.box(Vector3(1.32, .07, 1.17), at + Vector3.UP*step[1]*.5, step[3])
-		kit.text(step[2], at + Vector3(0, -.02, -.585), .5, NAVY, turn)
-	kit.box(Vector3(6, 2.5, .12), p + Vector3(0, 1.65, 1.6), NAVY)
-	kit.box(Vector3(6, .1, .16), p + Vector3(0, 2.92, 1.6), MINT)
+		kit.beveled_box(Vector3(1.3, step[1], 1.15), at, SNOW, Basis.IDENTITY, .06)
+		kit.beveled_box(Vector3(1.34, .08, 1.19), at + Vector3.UP*step[1]*.5, step[3], Basis.IDENTITY, .03)
+		kit.text(step[2], at + Vector3(0, -.02, -.59), .5, NAVY, turn)
+	kit.beveled_box(Vector3(6.1, 2.55, .14), p + Vector3(0, 1.65, 1.6), NAVY, Basis.IDENTITY, .06)
+	kit.arch(p + Vector3(0, 2.90, 1.6), 6.0, 0.55, 0.14, MINT, Basis.IDENTITY, 10)
 	for i in 4:
 		var side := -1 if i % 2 else 1
-		kit.text(SPONSORS[i], p + Vector3(side*1.45, 1.35 + i / 2*.95, 1.53), .34 if i % 3 else .5, MINT if i % 3 else SNOW, turn)
+		kit.text(SPONSORS[i], p + Vector3(side*1.45, 1.35 + i / 2*.95, 1.52), .34 if i % 3 else .5, MINT if i % 3 else SNOW, turn)
 	for side in [-1, 1]:
-		kit.beam(p + Vector3(side*2.6, 1.6, 1.7), p + Vector3(side*2.6, 0, 2.7), .1, STEEL)
+		kit.cylinder(p + Vector3(side*2.6, 1.6, 1.7), p + Vector3(side*2.6, 0, 2.7), .055, .065, STEEL, 6)
+
+
+## Sculpted parabolic Nordic crown rib atop the finish gantry.
+func _finish_crown(kit: Builder) -> void:
+	var rot := Basis(Vector3.UP, PI * 0.5)
+	kit.arch(BiathlonCourse.START + Vector3(0, 6.72, 0), 11.2, 1.45, 0.22, TIMBER, rot, 12)
+	kit.arch(BiathlonCourse.START + Vector3(0, 6.90, 0), 11.3, 1.48, 0.14, SNOW, rot, 12)
+	kit.arch(BiathlonCourse.START + Vector3(0, 6.58, 0), 10.6, 1.22, 0.09, MINT, rot, 10)
 
 
 func _masts(kit: Builder) -> void:
@@ -472,21 +491,23 @@ func _build_cloth() -> void:
 		var pole := BOOTH + Vector3((i - 3)*4.6, 8.4, 2.8)
 		if i != 3:
 			flags.append([pole, 2.1, 1.3, 1, i % 4, club[0], club[2]])
-			kit.box(Vector3(.08, 8.5, .08), pole - Vector3.UP*4.2, STEEL)
+			kit.cylinder(pole - Vector3.UP*8.4, pole + Vector3.UP*.15, .052, .034, STEEL, 6)
+			kit.beveled_box(Vector3(.11, .11, .11), pole + Vector3.UP*.18, Color("ffc93c"), Basis.IDENTITY, .03)
 	for i in 3:
 		var pole := PODIUM + Vector3((i - 1)*2.2, 5.6 + (.7 if i == 1 else 0.0), 2.2)
 		flags.append([pole, 1.7, 1.05, 1, [1, 2, 0][i], CLUBS[[1, 0, 2][i]][0], CLUBS[[1, 0, 2][i]][2]])
-		kit.box(Vector3(.07, pole.y, .07), pole - Vector3.UP*pole.y*.5, STEEL)
+		kit.cylinder(Vector3(pole.x, 0.0, pole.z), pole + Vector3.UP*.14, .048, .032, STEEL, 6)
+		kit.beveled_box(Vector3(.10, .10, .10), pole + Vector3.UP*.16, Color("ffc93c"), Basis.IDENTITY, .03)
 	for i in 8:
 		var side := -1 if i % 2 else 1
 		var d: float = [24, 60, 94, 128, 168, 200, 246, 290][i]
 		var foot := _beside(d + 2, side * -10.6).origin
 		flags.append([foot + Vector3.UP*4.3, 1.9, 1.2, 1, (i + 1) % 4, CLUBS[i % 7][0], CLUBS[i % 7][2]])
-		kit.box(Vector3(.07, 4.7, .07), foot + Vector3.UP*2.1, STEEL)
+		kit.cylinder(foot - Vector3.UP*.2, foot + Vector3.UP*4.42, .046, .030, STEEL, 6)
 	for side in [-1, 1]:
 		# Hanging banners dress the outside of the finish arch.
 		flags.append([BiathlonCourse.START + Vector3(-.36, 4.9, side*6.35 - .42), .84, 3.9, 2, 4, "123452" if side > 0 else "ef641f", "22e6b3" if side > 0 else "ffffff"])
-		kit.beam(BiathlonCourse.START + Vector3(0, 4.95, side*5.6), BiathlonCourse.START + Vector3(-.36, 4.95, side*6.8), .07, STEEL)
+		kit.cylinder(BiathlonCourse.START + Vector3(0, 4.95, side*5.6), BiathlonCourse.START + Vector3(-.36, 4.95, side*6.8), .04, .035, STEEL, 6)
 	kit.commit(self, false)
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D

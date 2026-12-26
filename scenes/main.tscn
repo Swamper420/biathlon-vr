@@ -6,9 +6,11 @@
 
 [sub_resource type="FastNoiseLite" id="Noise"]
 frequency = 0.012
-fractal_octaves = 4
+fractal_octaves = 3
 
 [sub_resource type="NoiseTexture2D" id="Clouds"]
+width = 256
+height = 256
 seamless = true
 noise = SubResource("Noise")
 
@@ -42,6 +44,7 @@ script = ExtResource("1_game")
 environment = SubResource("Environment_alpine")
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
+top_level = true
 transform = Transform3D(-0.8, -0.3, 0.519615, 0, 0.866025, 0.5, -0.6, 0.4, -0.69282, 0, 12, 0)
 light_color = Color(1, 0.91, 0.79, 1)
 light_energy = 1.08

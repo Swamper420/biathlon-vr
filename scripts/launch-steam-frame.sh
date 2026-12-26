@@ -5,4 +5,4 @@ set -euo pipefail
 # Ensures Vulkan / OpenXR defaults are clean for standalone execution.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "${SCRIPT_DIR}/biathlon-vr.arm64" --rendering-driver vulkan "$@"
+exec "${SCRIPT_DIR}/biathlon-vr.arm64" --rendering-driver vulkan --rendering-method mobile --xr-mode on "$@"

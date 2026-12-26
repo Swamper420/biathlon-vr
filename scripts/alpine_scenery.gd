@@ -75,34 +75,43 @@ func _mesh(material: Material) -> ArrayMesh:
 
 
 func _tier(sides: int, y: float, width: float, drop: float, height: float, turn: float, dark: Color, bright: Color, skirt: bool) -> void:
-	# One whorl of drooping boughs. Alternate long and short tips make a star,
-	# and the upper half of every bough can hold snow.
+	# Swept, snow-laden alpine spruce whorl: long drooping primary boughs alternating
+	# with tucked inner sprigs, plus subtle upturned bough tips & lush snow caps.
 	var tips: Array[Vector3] = []
-	for i in range(sides):
-		var a := i * TAU / sides + turn
-		var r: float = width * (1.0 if i % 2 else 0.62) * rng.randf_range(0.86, 1.1)
-		tips.append(Vector3(cos(a) * r, y - drop * r / width + rng.randf_range(-0.012, 0.012), sin(a) * r))
+	var mids: Array[Vector3] = []
 	var top := Vector3.UP * (y + height)
+	for i in range(sides):
+		var a := i * TAU / sides + turn + rng.randf_range(-0.08, 0.08)
+		var is_long := (i % 2) == 1
+		var r: float = width * (1.02 if is_long else 0.58) * rng.randf_range(0.86, 1.12)
+		var sag := drop * (r / maxf(width, 0.001))
+		# Outer tip curls slightly upward at the very end like real snow-weighted spruce.
+		var tip := Vector3(cos(a) * r, y - sag + (0.012 if is_long else 0.0) + rng.randf_range(-0.01, 0.01), sin(a) * r)
+		tips.append(tip)
+		mids.append(tip.lerp(top, 0.36) + Vector3.UP * (0.022 if is_long else 0.010))
 	for i in range(sides):
 		var a := tips[i]
 		var b := tips[i - 1]
-		var u := a.lerp(top, 0.30) + Vector3.UP * 0.014
-		var v := b.lerp(top, 0.30) + Vector3.UP * 0.014
-		_quad(a, b, v, u, Color(dark.lerp(bright, rng.randf()), 0.18 + 0.3 * rng.randf()))
-		_tri(u, v, top, Color(bright, 0.62 + 0.32 * rng.randf()))
+		var u := mids[i]
+		var v := mids[i - 1]
+		# Lower swept bough needles (moderate snow load on ridges).
+		_quad(a, b, v, u, Color(dark.lerp(bright, rng.randf() * 0.75), 0.22 + 0.34 * rng.randf()))
+		# Upper snow-laden cushion towards the crown.
+		_tri(u, v, top, Color(bright, 0.68 + 0.30 * rng.randf()))
 		if skirt:
-			_tri(b, a, Vector3.UP * (y - drop * 0.3), Color(dark * 0.6, 0))
+			# Sheltered dark underside keeps silhouettes grounded from below.
+			_tri(b, a, Vector3.UP * (y - drop * 0.35), Color(dark * 0.52, 0))
 
 
 func _conifer(tiers: int, sides: int, width: float, taper: float) -> ArrayMesh:
-	# Unit height, scaled per instance. A narrow taper gives the subalpine firs
-	# that shed snow, a wide one the old spruces of the valley floor.
-	_limb(Vector3.ZERO, Vector3.UP * 0.2, 0.024, 0.02, Color(Color("422b29"), 0), 3)
+	# Unit height, scaled per instance. Tapered warm-brown trunk visible beneath lower whorls.
+	_limb(Vector3.ZERO, Vector3.UP * 0.42, 0.028, 0.012, Color(Color("4a312c"), 0), 4)
 	for i in range(tiers):
 		var t := i / float(tiers)
-		var spread := width * pow(1 - t, taper) + 0.012
-		_tier(sides, 0.12 + t * 0.8, spread, 0.035 + spread * 0.28, 1.5 / tiers * (1 - t * 0.35), i * 0.81,
-			Color("0a3438").lerp(Color("174b46"), t), Color("1d5c50").lerp(Color("37776a"), t), i < 2)
+		# Fuller lower skirt tapering organically to a slender alpine spire.
+		var spread := width * pow(1.0 - t, taper) * (1.06 - 0.12 * sin(t * PI)) + 0.011
+		_tier(sides, 0.11 + t * 0.81, spread, 0.038 + spread * 0.32, 1.55 / tiers * (1.0 - t * 0.32), i * 0.87,
+			Color("0b363a").lerp(Color("194f48"), t), Color("1f6254").lerp(Color("3b7e6f"), t), i < 2)
 	return _mesh(_bark)
 
 
@@ -254,23 +263,32 @@ func _casters(parent: Node3D, trees: Array, tree: Mesh) -> void:
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = shades
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	node.visibility_range_end = 52.0
 	_shades.append(node)
 	parent.add_child(node)
 
 
 func _rock(at: Vector3, size: float) -> void:
+	# Sculpted multi-tiered alpine granite boulder with craggy bevels and snow-draped cap.
 	var lower: Array[Vector3] = []
+	var mid: Array[Vector3] = []
 	var upper: Array[Vector3] = []
 	var turn := rng.randf() * TAU
-	for i in range(6):
-		var out := Vector3(cos(turn + i * TAU / 6), 0, sin(turn + i * TAU / 6))
-		lower.append(at + out * size * rng.randf_range(0.8, 1.15) - Vector3.UP * size * 0.5)
-		upper.append(at + out * size * rng.randf_range(0.45, 0.75) + Vector3.UP * size * rng.randf_range(0.35, 0.8))
-	var top := at + Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(0.8, 1.05), rng.randf_range(-0.2, 0.2)) * size
-	for i in range(6):
-		var stone := ROCK.lerp(Color("6e6a74"), rng.randf() * 0.6).darkened(rng.randf() * 0.25)
-		_tri(lower[i], upper[i - 1], lower[i - 1], stone)
-		_tri(lower[i], upper[i], upper[i - 1], stone.darkened(0.08))
+	var sides := 7
+	for i in range(sides):
+		var a := turn + i * TAU / sides + rng.randf_range(-0.14, 0.14)
+		var out := Vector3(cos(a), 0, sin(a))
+		var r_base := size * rng.randf_range(0.82, 1.18)
+		var r_mid := r_base * rng.randf_range(0.76, 0.94)
+		var r_top := r_mid * rng.randf_range(0.42, 0.66)
+		lower.append(at + out * r_base - Vector3.UP * size * 0.45)
+		mid.append(at + out * r_mid + Vector3.UP * size * rng.randf_range(0.18, 0.44))
+		upper.append(at + out * r_top + Vector3.UP * size * rng.randf_range(0.58, 0.82))
+	var top := at + Vector3(rng.randf_range(-0.14, 0.14), rng.randf_range(0.76, 0.96), rng.randf_range(-0.14, 0.14)) * size
+	for i in range(sides):
+		var stone := ROCK.lerp(Color("6e7482"), rng.randf() * 0.55).darkened(rng.randf() * 0.24)
+		_quad(lower[i], mid[i], mid[i - 1], lower[i - 1], stone)
+		_quad(mid[i], upper[i], upper[i - 1], mid[i - 1], stone.lightened(0.08))
 		_tri(upper[i], top, upper[i - 1], SNOW)
 
 
@@ -340,12 +358,16 @@ func _lamp_posts(course: BiathlonCourse) -> void:
 		var inward := course.track_direction(at).cross(Vector3.UP)
 		var foot := _on_land(course, at, -7.0) - Vector3.UP * 0.2
 		var facing := Basis(inward.cross(Vector3.UP), Vector3.UP, -inward)
-		box(Vector3(0.13, 5.3, 0.13), foot + Vector3.UP * 2.65, BLUE)
-		box(Vector3(0.09, 0.09, 1.9), foot + Vector3.UP * 5.2 + inward * 0.85, BLUE, facing)
-		var head := foot + Vector3.UP * 5.08 + inward * 1.75
-		box(Vector3(0.36, 0.13, 0.62), head + Vector3.UP * 0.09, BLUE, facing)
-		box(Vector3(0.29, 0.07, 0.54), head, LAMP, facing)
-		box(Vector3(0.4, 0.07, 0.66), head + Vector3.UP * 0.18, SNOW, facing)
+		# Tapered hexagonal steel mast with base collar and angled Nordic luminaire arm.
+		_limb(foot, foot + Vector3.UP * 0.55, 0.13, 0.095, TIMBER, 6)
+		_limb(foot + Vector3.UP * 0.5, foot + Vector3.UP * 5.25, 0.082, 0.052, BLUE, 6)
+		var elbow := foot + Vector3.UP * 5.15
+		var head := foot + Vector3.UP * 5.28 + inward * 1.75
+		_limb(elbow, head + Vector3.UP * 0.08, 0.048, 0.036, BLUE, 5)
+		_limb(foot + Vector3.UP * 4.55, elbow + inward * 0.75 + Vector3.UP * 0.05, 0.028, 0.024, Color("8da1b8"), 4)
+		box(Vector3(0.38, 0.12, 0.64), head + Vector3.UP * 0.08, BLUE, facing)
+		box(Vector3(0.30, 0.06, 0.54), head, LAMP, facing)
+		box(Vector3(0.42, 0.07, 0.68), head + Vector3.UP * 0.17, SNOW, facing)
 		_lamps.append(head)
 	var glow := MultiMesh.new()
 	glow.transform_format = MultiMesh.TRANSFORM_3D
@@ -435,8 +457,13 @@ func _traces(scale: float) -> void:
 
 
 func _chalet(p: Vector3) -> void:
-	box(Vector3(11, 5.6, 9), p + Vector3.UP * 2.8, WOOD)
-	box(Vector3(11.25, 1.1, 9.25), p + Vector3.UP * 0.55, Color("55627a"))
+	# Modern Nordic timber-and-steel alpine chalet with stone plinth, eaves brackets & ridge beam.
+	box(Vector3(11.0, 5.6, 9.0), p + Vector3.UP * 2.8, WOOD)
+	box(Vector3(11.35, 1.15, 9.35), p + Vector3.UP * 0.55, Color("56647c"))
+	# Corner steel/timber pilasters break up boxy wall corners.
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			box(Vector3(0.26, 5.7, 0.26), p + Vector3(sx * 5.52, 2.85, sz * 4.52), TIMBER)
 	for side in [-1, 1]:
 		var apex := p + Vector3(5.5 * side, 7.92, 0)
 		var a := p + Vector3(5.5 * side, 5.60, 4.5 * side)
@@ -444,33 +471,42 @@ func _chalet(p: Vector3) -> void:
 		_tri(a, b, apex, WOOD)
 		for j in range(-2, 3):
 			var h := 2.45 - absf(j) * 0.66
-			box(Vector3(0.13, h, 0.12), p + Vector3(5.52 * side, 5.48 + h / 2, j * 1.16), TIMBER)
+			box(Vector3(0.14, h, 0.13), p + Vector3(5.54 * side, 5.48 + h / 2, j * 1.16), TIMBER)
+		# Balcony balusters, timber rail & eaves knee-braces.
 		for j in range(-6, 7):
-			box(Vector3(0.09, 0.79, 0.09), p + Vector3(5.83 * side, 3.54, j * 0.69), WOOD)
-		box(Vector3(0.19, 0.14, 8.58), p + Vector3(5.83 * side, 3.95, 0), TIMBER)
-		box(Vector3(0.19, 0.09, 8.58), p + Vector3(5.83 * side, 4.05, 0), SNOW)
-	box(Vector3(11.8, 0.24, 10.6), p + Vector3.UP * 3.13, TIMBER)
+			box(Vector3(0.08, 0.79, 0.08), p + Vector3(5.85 * side, 3.54, j * 0.69), WOOD)
+		box(Vector3(0.20, 0.14, 8.64), p + Vector3(5.85 * side, 3.95, 0), TIMBER)
+		box(Vector3(0.21, 0.09, 8.66), p + Vector3(5.85 * side, 4.05, 0), SNOW)
+		for sz in [-3.4, 3.4]:
+			_limb(p + Vector3(5.5 * side, 4.9, sz), p + Vector3(6.45 * side, 5.75, sz), 0.09, 0.08, TIMBER, 4)
+	# Mid-floor deck trim & ridge beam.
+	box(Vector3(11.9, 0.26, 10.7), p + Vector3.UP * 3.13, TIMBER)
+	box(Vector3(13.8, 0.28, 0.32), p + Vector3.UP * 7.98, TIMBER)
+	box(Vector3(13.9, 0.20, 0.44), p + Vector3.UP * 8.20, SNOW)
 	for side in [-1, 1]:
 		var rot := Basis(Vector3.RIGHT, side * 0.51)
 		var edge := p + Vector3(0, 6.45, side * 2.6)
-		box(Vector3(13.4, 0.38, 6.2), edge, TIMBER, rot)
-		box(Vector3(13.6, 0.38, 6.25), edge + Vector3.UP * 0.36, SNOW, rot)
+		box(Vector3(13.6, 0.36, 6.25), edge, TIMBER, rot)
+		box(Vector3(13.8, 0.38, 6.32), edge + Vector3.UP * 0.36, SNOW, rot)
 		for i in range(-2, 3):
 			for y in [1.9, 4.4]:
 				for face in [0, 1]:
 					var basis := Basis(Vector3.UP, side * PI / 2 if face else (PI if side < 0 else 0.0))
 					var center := p + basis * Vector3(i * 1.72, y, 5.53 if face else 4.53)
-					box(Vector3(1.34, 1.51, 0.12), center, TIMBER, basis)
-					box(Vector3(1.13, 1.28, 0.14), center, GLASS, basis)
-					box(Vector3(0.08, 1.35, 0.18), center, TIMBER, basis)
-					box(Vector3(1.46, 0.13, 0.28), center - Vector3.UP * 0.72, SNOW, basis)
-	box(Vector3(1, 3.8, 1), p + Vector3(3, 6.5, -1.7), WOOD)
-	box(Vector3(1.2, 0.3, 1.2), p + Vector3(3, 8.43, -1.7), SNOW)
+					box(Vector3(1.36, 1.54, 0.14), center, TIMBER, basis)
+					box(Vector3(1.13, 1.28, 0.16), center, GLASS, basis)
+					box(Vector3(0.08, 1.35, 0.20), center, TIMBER, basis)
+					box(Vector3(1.22, 0.07, 0.20), center + Vector3.UP * 0.12, TIMBER, basis)
+					box(Vector3(1.48, 0.14, 0.30), center - Vector3.UP * 0.74, SNOW, basis)
+	# Stone-clad chimney with cap and snow drift.
+	box(Vector3(1.05, 3.85, 1.05), p + Vector3(3, 6.5, -1.7), Color("525e73"))
+	box(Vector3(1.24, 0.18, 1.24), p + Vector3(3, 8.42, -1.7), TIMBER)
+	box(Vector3(1.22, 0.26, 1.22), p + Vector3(3, 8.60, -1.7), SNOW)
 
 
 func _pennant(origin: Vector3, tangent: Vector3, accent: Color) -> void:
 	var basis := Basis(tangent, Vector3.UP, tangent.cross(Vector3.UP))
-	box(Vector3(0.065, 3.94, 0.065), origin + Vector3.UP * 1.97, TIMBER)
+	_limb(origin, origin + Vector3.UP * 3.96, 0.042, 0.026, TIMBER, 6)
 	var p := origin + Vector3.UP * 3.91
 	var outer := p + basis * Vector3(0.0, -0.13, -0.84)
 	var bottom := p - Vector3.UP * 2.43
@@ -493,11 +529,15 @@ func _markers(course: BiathlonCourse) -> void:
 		for side: int in [-1, 1]:
 			var u := _on_land(course, i, 5.9 * side)
 			if i % 4 == 0:
-				box(Vector3(0.085, 1.26, 0.085), u + Vector3.UP * 0.25, BLUE)
-				box(Vector3(0.09, 0.23, 0.09), u + Vector3.UP * 0.83, Color("fc5228"))
+				# Crisp tapered round slalom/course marker pole with snow collar & hi-vis sleeve.
+				_limb(u - Vector3.UP * 0.15, u + Vector3.UP * 0.14, 0.11, 0.055, SNOW, 6)
+				_limb(u + Vector3.UP * 0.10, u + Vector3.UP * 0.72, 0.044, 0.036, BLUE, 6)
+				_limb(u + Vector3.UP * 0.72, u + Vector3.UP * 1.02, 0.042, 0.034, Color("fc5228"), 6)
 			if side == -1 and (i < 68 or i > 290):
 				var t := (_on_land(course, i + 1, -5.9) - u).normalized()
-				box(Vector3(1.05, 0.67, 0.09), u + t * 0.5 + Vector3.UP * 0.27, BLUE if i % 8 < 6 else Color("11b4c6"), Basis(t, Vector3.UP, t.cross(Vector3.UP)))
+				var rot := Basis(t, Vector3.UP, t.cross(Vector3.UP))
+				box(Vector3(1.05, 0.64, 0.08), u + t * 0.5 + Vector3.UP * 0.27, BLUE if i % 8 < 6 else Color("11b4c6"), rot)
+				box(Vector3(1.06, 0.08, 0.10), u + t * 0.5 + Vector3.UP * 0.60, SNOW, rot)
 
 
 ## Called first: the trail, its signs and the props all stand on the land.

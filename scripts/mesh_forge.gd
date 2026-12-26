@@ -113,6 +113,71 @@ func lathe(frame: Transform3D, rows: PackedVector2Array, sides := 16, tints := P
 	loft(rings, true, capped, tints)
 
 
+## Smooth-normal lathe along -Z for sculpted organic/tapered profiles.
+func lathe_smooth(frame: Transform3D, rows: PackedVector2Array, sides := 16, tints := PackedColorArray(), capped := true) -> void:
+	var rings: Array[PackedVector3Array] = []
+	for row in rows:
+		rings.append(section(frame * Vector3(0, 0, -row.x), frame.basis.x * row.y, frame.basis.y * row.y, sides))
+	loft(rings, false, capped, tints)
+
+
+## Rounded/chamfered cylinder along -Z with smooth barrel normals.
+func cylinder(frame: Transform3D, length: float, r_start: float, r_end: float, sides := 16, bevel := 0.0, capped := true) -> void:
+	var rows := PackedVector2Array()
+	if bevel > 0.0 and length > bevel * 2.5:
+		rows.append(Vector2(0.0, maxf(0.0002, r_start - bevel)))
+		rows.append(Vector2(bevel, r_start))
+		rows.append(Vector2(length - bevel, r_end))
+		rows.append(Vector2(length, maxf(0.0002, r_end - bevel)))
+	else:
+		rows.append(Vector2(0.0, r_start))
+		rows.append(Vector2(length, r_end))
+	lathe_smooth(frame, rows, sides, PackedColorArray(), capped)
+
+
+## Smooth beveled box using lofted superellipse cross-sections.
+func smooth_box(frame: Transform3D, size: Vector3, bevel := .002, sides := 16, square := 4.5) -> void:
+	var half := size * .5
+	bevel = minf(bevel, minf(half.x, minf(half.y, half.z)) * .45)
+	var rings: Array[PackedVector3Array] = []
+	for row: Vector2 in [
+		Vector2(-half.z, bevel),
+		Vector2(-half.z + bevel * 0.35, bevel * 0.35),
+		Vector2(-half.z + bevel, 0.0),
+		Vector2(half.z - bevel, 0.0),
+		Vector2(half.z - bevel * 0.35, bevel * 0.35),
+		Vector2(half.z, bevel)
+	]:
+		var rx := maxf(0.0002, half.x - row.y)
+		var ry := maxf(0.0002, half.y - row.y)
+		rings.append(section(frame * Vector3(0, 0, row.x), frame.basis.x * rx, frame.basis.y * ry, sides, square))
+	loft(rings, false, true)
+
+
+## Loft a variable-radius smooth tube along a 3D path.
+func tube(path: PackedVector3Array, radii: PackedFloat32Array, sides := 10, smooth_path := 3, capped := true) -> void:
+	var curve := PackedVector3Array()
+	var r_curve := PackedFloat32Array()
+	for i in path.size() - 1:
+		var r0 := radii[mini(i, radii.size() - 1)]
+		var r1 := radii[mini(i + 1, radii.size() - 1)]
+		for k in smooth_path:
+			var t := k / float(smooth_path)
+			curve.append(path[i].cubic_interpolate(path[i + 1], path[maxi(0, i - 1)], path[mini(i + 2, path.size() - 1)], t))
+			r_curve.append(lerpf(r0, r1, t))
+	curve.append(path[path.size() - 1])
+	r_curve.append(radii[radii.size() - 1])
+	var rings: Array[PackedVector3Array] = []
+	for i in curve.size():
+		var ahead := (curve[mini(i + 1, curve.size() - 1)] - curve[maxi(i - 1, 0)]).normalized()
+		var ref := Vector3.UP if absf(ahead.y) < 0.92 else Vector3.RIGHT
+		var side := ahead.cross(ref).normalized()
+		var up := side.cross(ahead).normalized()
+		var r := r_curve[i]
+		rings.append(section(curve[i], side * r, up * r, sides, 2.0))
+	loft(rings, false, capped)
+
+
 ## Grooves run the length of the part: barrel flutes and knurled knobs.
 func fluted(frame: Transform3D, from: float, to: float, outer: float, inner: float, flutes: int) -> void:
 	var rings: Array[PackedVector3Array] = []

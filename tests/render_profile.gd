@@ -27,6 +27,20 @@ func _run() -> void:
 		bot.distance = 6 + bot.lateral * .6
 		bot.delay = 60
 		bot.snapshot.pos = game._course.track_position(bot.distance,bot.lateral)
+	var args := OS.get_cmdline_user_args()
+	if "--perf" in args:
+		GameSettings.values["quality"] = 0
+		game._apply_settings()
+	var sun: DirectionalLight3D = game.get_node("SunLight")
+	var sun_before := sun.global_basis
+	var orig_yaw := game.rotation.y
+	game.rotate_y(PI * 0.75)
+	var sun_after := sun.global_basis
+	game.rotation.y = orig_yaw
+	if not sun_before.is_equal_approx(sun_after):
+		push_error("SunLight rotated with XROrigin3D! before=%s after=%s" % [sun_before, sun_after])
+		quit(1)
+		return
 	await _capture("ski")
 	var times := PackedFloat64Array()
 	var start := Time.get_ticks_usec()
@@ -36,10 +50,11 @@ func _run() -> void:
 		times.append((now-start)*.001)
 		start = now
 	times.sort()
-	print("Grid ",root.size," median %.2f ms, p95 %.2f ms, %d draws, %d primitives" % [
+	var mode_label := "Perf" if GameSettings.value("quality") == 0 else "High"
+	print("Grid [%s] " % mode_label,root.size," median %.2f ms, p95 %.2f ms, %d draws, %d primitives" % [
 		times[75],times[142],Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
-	if "--lap" in OS.get_cmdline_user_args():
+	if "--lap" in args:
 		await _moving_lap()
 	game._set_state(game.GameState.SHOOTING)
 	game.position = game._course.lane_position(game.lane)
