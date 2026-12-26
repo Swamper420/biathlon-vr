@@ -131,6 +131,7 @@ var _sfx: BiathlonSoundFX
 const Display = preload("res://scripts/race_display.gd")
 var _menu_root := Display.new()
 var _hud := Display.new()
+var _wrist_hud := Display.new()
 var _hovered := ""
 var _hud_time := 0.0
 var _last_trigger_pressed: bool = false
@@ -239,7 +240,7 @@ func _set_lift() -> void:
 	position.y += lift-_lift
 	_lift = lift
 	if state == GameState.MENU:
-		_menu_root.position.y = 1.6-_lift
+		_menu_root.position.y = 1.35-_lift
 
 
 ## How far down a falling player is, from 0 to 1.
@@ -524,9 +525,9 @@ func open_menu() -> void:
 	for hand in 2:
 		mischief.lose(hand)
 	_companion.hide()
-	# Straight ahead of the headset, upright.
+	# Comfortable VR reading distance, slightly below eye level.
 	var turn := Basis(Vector3.UP,_camera.rotation.y)
-	_menu_root.transform = Transform3D(turn,_camera.position+turn*Vector3(0,-.1,-2.9))
+	_menu_root.transform = Transform3D(turn,_camera.position+turn*Vector3(0,-.18,-2.15))
 	_show_panels()
 	_menu_root.open("pause")
 	_update_hud()
@@ -546,6 +547,7 @@ func _close_menu() -> void:
 func _show_panels() -> void:
 	_menu_root.visible = state == GameState.MENU or menu_open
 	_hud.visible = not _menu_root.visible
+	_wrist_hud.visible = state in [GameState.SKIING, GameState.SHOOTING] and not menu_open
 	# Bare hands point at the buttons.
 	_rifle.visible = state in [GameState.SKIING,GameState.SHOOTING] and not (menu_open and is_vr_active)
 
@@ -597,7 +599,7 @@ func _menu() -> void:
 	_lift = _raise
 	# The last bend before the stadium, where the trail runs north.
 	position = _course.track_position(312,.7) + Vector3.UP*_lift
-	_menu_root.transform = Transform3D(Basis(Vector3.UP,.16),Vector3(-1.42,1.6-_lift,-3.05))
+	_menu_root.transform = Transform3D(Basis(Vector3.UP,.10),Vector3(-.35,1.35-_lift,-2.25))
 	_companion.show()
 	if not is_vr_active:
 		_camera.rotation = Vector3.ZERO
@@ -1477,9 +1479,29 @@ func _update_button_hover() -> void:
 func _build_hud() -> void:
 	_camera.add_child(_hud)
 	_hud.build(false)
-	_hud.position.z = -2
+	_hud.position = Vector3(0, -0.22, -2.0)
+	# Diegetic left-wrist VR sports watch: holds full race/range telemetry on the left controller.
+	var wrist_parent: Node3D = _left_hand if _left_hand else _camera
+	wrist_parent.add_child(_wrist_hud)
+	_wrist_hud.build(false)
+	_wrist_hud.scale = Vector3.ONE * 0.11
+	_wrist_hud.position = Vector3(0.032, 0.042, 0.058)
+	_wrist_hud.rotation = Vector3(-0.38, 0.52, 0.14)
+	_wrist_hud.visible = false
+	var bezel := MeshInstance3D.new()
+	var frame := BoxMesh.new()
+	frame.size = Vector3(2.02, 0.42, 0.06)
+	bezel.mesh = frame
+	bezel.position = Vector3(0, 0.16, -0.04)
+	var bezel_mat := StandardMaterial3D.new()
+	bezel_mat.albedo_color = Color("102235")
+	bezel_mat.roughness = 0.45
+	bezel_mat.metallic = 0.35
+	bezel.material_override = bezel_mat
+	bezel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wrist_hud.add_child(bezel)
 	# The numbers behind the strings, so the display can size and color each one.
-	_hud.source = func() -> Dictionary: return {"speed": ski_velocity,"bpm": heart_rate_bpm,"time": race_time,
+	var telemetry_source := func() -> Dictionary: return {"speed": ski_velocity,"bpm": heart_rate_bpm,"time": race_time,
 		"penalties": penalties,"loop": on_loop(),"togo": _length()-ski_progress if penalties == 0 and not leaving else 0.0, "finish": current_lap == total_laps,
 		"stamina": ski_motion.stamina,"grade": ski_motion.grade,"cadence": ski_motion.cadence,"rhythm": ski_motion.rhythm,
 		"technique": _ski_technique_name(),"flow": _ski_flow(),"flow_combo": _ski_flow_combo(),
@@ -1487,18 +1509,20 @@ func _build_hud() -> void:
 		"mask": _course.targets.reduce(func(sum: int, t: BiathlonTarget) -> int: return sum | int(t.is_hit) << t.target_index,0),
 		"standing": _course.targets[0].disk_radius > .23,"hits": total_hits,"shots": total_shots,"streak": logbook.best_chain,
 		"top_speed": logbook.top_speed,"peak_bpm": logbook.peak_bpm,"strokes": logbook.strokes,"previous_best": logbook.previous_best}
+	_hud.source = telemetry_source
+	_wrist_hud.source = telemetry_source
 
 
 func _build_menu() -> void:
 	add_child(_menu_root)
-	_menu_root.transform = Transform3D(Basis(Vector3.UP,.16),Vector3(-1.42,1.6,-3.05))
+	_menu_root.transform = Transform3D(Basis(Vector3.UP,.10),Vector3(-.35,1.35,-2.25))
 	_menu_root.build(true)
 	_menu_root.add_pointer()
 	# A stationary skier beside the menu gives a sense of controller/body scale.
 	var skier := Field.View.new()
 	_menu_root.add_child(skier)
 	skier.build(1,false)
-	skier.display({"pos": _menu_root.transform.affine_inverse()*Vector3(1.24,.025,-2.88), "yaw": 2.45-_menu_root.rotation.y,
+	skier.display({"pos": _menu_root.transform.affine_inverse()*Vector3(1.55,.025,-2.55), "yaw": 2.45-_menu_root.rotation.y,
 		"drawn": false, "ski": false, "down": false, "label": ""},0)
 	skier.tag.hide()
 	_companion = skier
@@ -1606,7 +1630,7 @@ func _update_hud() -> void:
 			"racing": menu_open,"stopped": paused,"finished": state == GameState.FINISHED,"clock": Logbook.clock(race_time) if menu_open else "",
 			"lap": "Practice range" if practice else "Lap %d of %d" % [mini(current_lap,total_laps),total_laps]})
 		return
-	_hud.position.y = .68
+	_hud.position = Vector3(0, -0.22, -2.0)
 	if state == GameState.FINISHED:
 		_update_results()
 		return
@@ -1626,11 +1650,16 @@ func _update_hud() -> void:
 	if is_vr_active and _untracked > .8:
 		info.hint = "Hold both controllers in view"
 	info.alert = notice_time > 0 or penalties > 0
-	_hud.update_panel(info)
+	var glance := info.duplicate()
+	glance.wrist = false
+	_hud.update_panel(glance)
+	var watch := info.duplicate()
+	watch.wrist = true
+	_wrist_hud.update_panel(watch)
 
 
 func _update_results() -> void:
-	_hud.position = Vector3(0,0,-2)
+	_hud.position = Vector3(0, -0.12, -2.05)
 	var summary := "%s    •    %d / %d hits" % [Logbook.clock(race_time),total_hits,total_shots]
 	if logbook.previous_best > 0:
 		summary += "    •    %+.1f s vs best" % (race_time-_gap-logbook.previous_best)

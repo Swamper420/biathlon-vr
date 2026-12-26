@@ -54,7 +54,7 @@ func _run() -> void:
 	for i in 180:
 		game._process(.03)
 		fallback = fallback or game.lungs.vapor > .5
-	_check(fallback and game.fog.particles.size() <= game.fog.LIMIT,"Automatic breath continues without input and uses bounded pool")
+	_check(fallback and game.fog.multimesh.visible_instance_count <= game.fog.LIMIT,"Automatic breath continues without input and uses bounded pool")
 	game._rifle.desktop_key(KEY_G)
 	game._rifle.desktop_key(KEY_L)
 	for i in 5:
@@ -72,7 +72,7 @@ func _run() -> void:
 	_check(game.current_lap==2 and game._ready_to_shoot() and game.logbook.impacts.is_empty(),"Fresh standing practice set")
 	_check(game.logbook.rows.is_empty() and game.best_individual_time==0,"Practice stays out of race records")
 	game.return_to_menu()
-	_check(game.fog.particles.is_empty() and not game.breath.enabled,"Menu clears vapor and capture")
+	_check(game.fog.multimesh.visible_instance_count == 0 and not game.breath.enabled,"Menu clears vapor and capture")
 	game.bot_count = 1
 	game.start_race()
 	game._process(.01)

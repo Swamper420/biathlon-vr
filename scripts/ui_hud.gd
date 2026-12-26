@@ -1,7 +1,8 @@
 extends RefCounted
-## Skiing and range readouts. Everything stays in the upper band of the view,
-## with the most urgent number largest. digest() rounds what it draws, so a
-## repaint happens only when something visible has moved.
+## VR-specific HUD:
+## - Wrist mode (`wrist: true`): full biathlon GPS sports-watch telemetry on the left controller.
+## - Glance mode (`wrist: false`): clean, low-clutter view showing ONLY countdowns,
+##   brief event callouts (splash), and short action prompts — never a high-up stats wall.
 const Kit = preload("res://scripts/ui_kit.gd")
 const SIZE := Vector2(1180,420)
 ## Nearly opaque: blending happens in linear light, where snow is very strong.
@@ -19,9 +20,15 @@ var kit: Kit
 
 
 func digest(c: Dictionary) -> Dictionary:
+	var wrist: bool = c.get("wrist", false)
+	if not wrist:
+		# Minimal VR glance layer: only repaints when a countdown, splash, or prompt changes.
+		return {"wrist": false, "countdown": c.get("countdown",""), "splash": c.get("splash",{}),
+			"prompt": c.get("prompt",""), "hint": c.get("hint",""), "alert": c.get("alert",false),
+			"range": c.has("breath"), "practice": c.get("practice",false)}
 	var range_view := c.has("breath")
 	var bpm := roundi(c.get("bpm",0))
-	var view := {"range": range_view,"bpm": bpm,"thump": float(c.get("beat",1))<.28,"alert": c.get("alert",false),
+	var view := {"wrist": true,"range": range_view,"bpm": bpm,"thump": float(c.get("beat",1))<.28,"alert": c.get("alert",false),
 		"title": c.get("title",""),"prompt": c.get("prompt",""),"hint": c.get("hint",""),"place": c.get("place",""),
 		"time": int(c.get("time",0)),"penalties": int(c.get("penalties",0)),"practice": c.get("practice",false),
 		"countdown": c.get("countdown",""),"splash": c.get("splash",{}),"mic": _mic(c.get("source","")),"known": c.has("bpm")}
@@ -66,6 +73,21 @@ func _map(list: Array) -> Array:
 
 
 func paint(v: Dictionary) -> void:
+	if not v.get("wrist", false):
+		# Low-clutter VR glance cues only: countdown, brief splash banner, or compact action pill.
+		var space := 680.0
+		if v.countdown != "":
+			_countdown(v.countdown)
+		elif not v.splash.is_empty():
+			_splash(v.splash)
+			_pill(v.prompt,354,32,Kit.WHITE,space)
+		else:
+			_pill(v.prompt,260,34,Kit.WHITE,space)
+			_pill(v.hint,260 if v.prompt == "" else 322,30,_tone(v),space)
+		return
+	# Diegetic Left-Wrist VR Sports Watch: crisp full telemetry on demand when glancing at wrist.
+	kit.slab(Rect2(Vector2.ZERO, Vector2(SIZE.x, 214)), Color("091626f5"), 24)
+	kit.outline(Rect2(Vector2(2, 2), Vector2(SIZE.x - 4, 210)), Kit.MINT, 4.0, 22)
 	_heart(v)
 	if v.range:
 		_breath(v)
@@ -77,16 +99,6 @@ func paint(v: Dictionary) -> void:
 		_effort(v)
 		_race(v)
 		_circuit(v)
-	# Prompts keep clear of the practice chart by staying in the middle column.
-	var space := 516.0 if v.range and v.practice else 720.0
-	if v.countdown != "":
-		_countdown(v.countdown)
-	elif not v.splash.is_empty():
-		_splash(v.splash)
-		_pill(v.prompt,360,34,Kit.WHITE,space)
-	else:
-		_pill(v.prompt,242,38,Kit.WHITE,space)
-		_pill(v.hint,242 if v.prompt == "" else 304,34,_tone(v),space)
 
 
 func _heart(v: Dictionary) -> void:
