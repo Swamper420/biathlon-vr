@@ -120,7 +120,8 @@ func _init_openxr() -> void:
 	if xr_interface and xr_interface.is_initialized():
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		get_viewport().use_xr = true
-		get_viewport().vrs_mode = Viewport.VRS_XR
+		if xr_interface.is_foveation_supported():
+			get_viewport().vrs_mode = Viewport.VRS_XR
 		is_vr_active = true
 		_apply_foveation_level(foveation_level)
 		var hz := xr_interface.get_display_refresh_rate()
@@ -138,7 +139,7 @@ func _init_openxr() -> void:
 
 func _apply_foveation_level(level: int) -> void:
 	foveation_level = posmod(level, 4)
-	if xr_interface and is_vr_active:
+	if xr_interface and is_vr_active and xr_interface.is_foveation_supported():
 		xr_interface.set_foveation_level(foveation_level)
 		xr_interface.set_foveation_dynamic(true)
 
