@@ -15,9 +15,9 @@ const REAR := Vector3(0, 0.094, 0.05)
 # Rear is higher than the front to zero the bore at the 50 m target bank.
 const FRONT := Vector3(0, 0.0908, -0.64)
 ## How close the left hand must be to a magazine to take it.
-const MAG_REACH := 0.12
+const MAG_REACH := 0.16
 ## The empty magazine leaves the well after this much travel.
-const MAG_PULL := 0.045
+const MAG_PULL := 0.042
 const CLICK := 0.0004 # radians, 2 cm at the targets
 const MAX_CLICKS := 20
 const Model := preload("res://scripts/rifle_model.gd")
@@ -430,10 +430,11 @@ func slap(twist := Vector2(0, 2.6)) -> void:
 		_swing.knock(twist)
 
 
-func desktop_key(key: Key) -> void:
-	match key:
-		KEY_G: drawn = true
-		KEY_L:
+## Programmatic action helper for automated headless tests (no runtime keyboard binding).
+func sim_action(action_name: String) -> void:
+	match action_name:
+		"draw": drawn = true
+		"load":
 			if drawn and action == Action.EMPTY:
 				if seated:
 					_unseat()
@@ -445,11 +446,23 @@ func desktop_key(key: Key) -> void:
 						_drop_empty()
 					_load()
 					_insert = 1
-		KEY_B: _cycle(true)
-		KEY_LEFT: adjust_sights(-1, 0)
-		KEY_RIGHT: adjust_sights(1, 0)
-		KEY_UP: adjust_sights(0, 1)
-		KEY_DOWN: adjust_sights(0, -1)
+		"bolt": _cycle(true)
+		"windage-": adjust_sights(-1, 0)
+		"windage+": adjust_sights(1, 0)
+		"elevation+": adjust_sights(0, 1)
+		"elevation-": adjust_sights(0, -1)
+
+
+## Legacy test helper wrapper kept for external test suites (render_profile, lan_race_test).
+func desktop_key(key: Key) -> void:
+	match key:
+		KEY_G: sim_action("draw")
+		KEY_L: sim_action("load")
+		KEY_B: sim_action("bolt")
+		KEY_LEFT: sim_action("windage-")
+		KEY_RIGHT: sim_action("windage+")
+		KEY_UP: sim_action("elevation+")
+		KEY_DOWN: sim_action("elevation-")
 
 
 ## Supply signed respiratory displacement and the current beat envelope.
@@ -534,7 +547,9 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 		global_transform = body * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0.14, -0.39, 0.24))
 		if enabled and vr and _grip(right):
 			var hand := body.affine_inverse() * right.global_position
-			drawn = hand.z > -0.04 and hand.distance_to(Vector3(0.19, -0.12, 0.14)) < 0.29
+			if hand.z > -0.06 and hand.distance_to(Vector3(0.19, -0.12, 0.14)) < 0.35:
+				drawn = true
+				handled.emit("draw")
 		if not drawn:
 			_lower(camera)
 			return
@@ -552,10 +567,17 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 		if enabled:
 			trigger_feedback(right.get_float("trigger"), right)
 			var previous := action
-			_handle_left(left.global_position, _grip(left))
+			var had_mag := seated
+			_handle_left(left.global_position, _grip(left), body)
 			if previous != action and left.get_is_active():
-				var strength := 0.32 if action == Action.CHAMBERED else 0.18
-				left.trigger_haptic_pulse("haptic", 110, strength, 0.035, 0)
+				var strength := 0.45 if action == Action.CHAMBERED else 0.28
+				left.trigger_haptic_pulse("haptic", 155 if action == Action.CHAMBERED else 120, strength, 0.045, 0)
+				if right.get_is_active():
+					right.trigger_haptic_pulse("haptic", 140, strength * 0.55, 0.035, 0)
+			elif had_mag != seated and left.get_is_active():
+				left.trigger_haptic_pulse("haptic", 140 if seated else 95, 0.44 if seated else 0.30, 0.045, 0)
+				if right.get_is_active():
+					right.trigger_haptic_pulse("haptic", 120, 0.22, 0.03, 0)
 			var stick := right.get_vector2("primary")
 			if stick.length() > 0.7 and not _stick_held:
 				_stick_held = true
@@ -565,13 +587,13 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 				else:
 					adjust_sights(0, signi(roundi(stick.y)))
 				if previous_clicks != Vector2i(windage, elevation) and right.get_is_active():
-					right.trigger_haptic_pulse("haptic", 180, 0.13, 0.018, 0)
+					right.trigger_haptic_pulse("haptic", 190, 0.16, 0.02, 0)
 			elif stick.length() < 0.35:
 				_stick_held = false
 		# Filter only the aiming orientation. Magazine and bolt use tracked hands directly.
 		var orientation := global_basis.get_rotation_quaternion()
 		if _aim_valid and action == Action.CHAMBERED:
-			var rate := (17.0 if supported else 38.0) + 145.0 * _aim.angle_to(orientation)
+			var rate := (14.0 if supported else 34.0) + 140.0 * _aim.angle_to(orientation)
 			orientation = _aim.slerp(orientation, 1.0 - exp(-rate * _dt)).normalized()
 		_aim = orientation
 		_aim_valid = enabled and action == Action.CHAMBERED
@@ -676,9 +698,9 @@ func _grip(controller: XRController3D) -> bool:
 	return controller.get_float("grip") > 0.55 or controller.is_button_pressed("grip_click")
 
 
-func _handle_left(hand: Vector3, grip: bool) -> void:
+func _handle_left(hand: Vector3, grip: bool, body := Transform3D.IDENTITY) -> void:
 	var local := to_local(hand)
-	var reach := 0.22 if supported else 0.16
+	var reach := 0.25 if supported else 0.20
 	var closed := grip and not _left_grip
 	_left_grip = grip
 	supported = false
@@ -701,22 +723,22 @@ func _handle_left(hand: Vector3, grip: bool) -> void:
 		if _carrying_mag or _pulling_mag or _carrying_empty:
 			return
 	elif ammo_in_mag > 0 and action != Action.CHAMBERED:
-		if not _moving_bolt and local.distance_to(_bolt) < 0.135:
+		if not _moving_bolt and local.distance_to(_bolt) < 0.165:
 			_moving_bolt = true
 			_bolt_start = local.z - (_bolt.z - BOLT.z)
 		if _moving_bolt:
 			var travel := clampf(local.z - _bolt_start, 0, BOLT_TRAVEL)
 			_bolt.z = BOLT.z + travel
-			if action != Action.OPEN and travel >= BOLT_TRAVEL - 0.005:
+			if action != Action.OPEN and travel >= BOLT_TRAVEL - 0.008:
 				_cycle()
 				_bolt_start = local.z - BOLT_TRAVEL
-			elif action == Action.OPEN and travel < 0.005:
+			elif action == Action.OPEN and travel < 0.008:
 				_cycle()
 				_moving_bolt = false
 			return
 
-	# A second hand beneath the fore-end steadies pitch and yaw.
-	if local.z < -0.18 and local.distance_to(Vector3(0, -0.025, -0.31)) < reach:
+	# A second hand beneath the fore-end steadies pitch and yaw along the exact two-hand sight line.
+	if local.z < -0.16 and local.distance_to(Vector3(0, -0.025, -0.31)) < reach:
 		var forward := hand - global_position + global_basis.y * 0.025
 		if absf(forward.normalized().dot(Vector3.UP)) < 0.98:
 			supported = true
@@ -752,36 +774,36 @@ func _move_magazine(local: Vector3) -> void:
 	elif _carrying_mag:
 		_magazine = Transform3D(Basis.IDENTITY, local)
 		var off := local - MAG_WELL
-		if Vector2(off.x, off.z).length() < 0.07 and off.y > -0.16 and off.y < 0.06:
+		if Vector2(off.x, off.z).length() < 0.095 and off.y > -0.18 and off.y < 0.07:
 			# Lined up below the well. Push it home.
 			_magazine.origin = Vector3(MAG_WELL.x, minf(local.y, MAG_WELL.y), MAG_WELL.z)
-			if off.y > -0.022:
+			if off.y > -0.032:
 				_load()
 
 
-func hint(vr: bool) -> String:
+func hint(_vr := true) -> String:
 	if not drawn:
-		return "Right grip behind shoulder" if vr else "[G] Draw rifle"
+		return "Right grip behind shoulder to draw rifle"
 	var warning := "Dry • " if _dry > 0 else ""
 	if action == Action.EMPTY:
 		if _carrying_mag:
 			return warning + "Push magazine up into the well"
 		if _carrying_empty:
-			return warning + "Let go of the empty magazine"
+			return warning + "Release grip to drop empty magazine"
 		if seated:
-			return warning + ("Left grip on old magazine • pull it down" if vr else "[L] Take out old magazine")
-		return warning + ("Left grip on magazine in the stock" if vr else "[L] Load magazine from the stock")
+			return warning + "Left grip on old magazine • pull down"
+		return warning + "Left grip on spare magazine in stock"
 	var prompt := ""
 	if ammo_in_mag == 0:
 		prompt = "Empty"
 	elif action == Action.CHAMBERED:
-		prompt = "Trigger • stick sights" if vr else "Click • arrow sights"
+		prompt = "Right trigger to fire • stick sights"
 		if supported:
-			prompt += " • steady"
-		elif vr:
+			prompt += " • braced"
+		else:
 			prompt += " • support fore-end"
 	elif action == Action.OPEN:
-		prompt = "Push bolt forward" if vr else "[B] Close bolt"
+		prompt = "Push gold bolt forward to chamber"
 	else:
-		prompt = "Left grip on gold bolt • pull back" if vr else "[B] Pull bolt"
+		prompt = "Left grip on gold bolt • pull back"
 	return warning + "%s   W %+d  E %+d" % [prompt, windage, elevation]

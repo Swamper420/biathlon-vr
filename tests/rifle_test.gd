@@ -159,7 +159,6 @@ func _run() -> void:
 	rifle.free()
 	_handling(camera)
 	_aim_assist(camera)
-	_desktop_hands(camera)
 	await _effects()
 	if not failed:
 		print("Rifle tests passed")
@@ -395,6 +394,8 @@ func _tracked_hands(camera: Camera3D, rifle: Rifle, left: XRController3D, right:
 	for frame in 40:
 		hands.tick(STEP, camera, left, right, true, rifle, false)
 	_check(_bone(hands, 0, 0).distance_to(rifle.global_transform * Vector3(0, -0.03, -0.3)) < 0.08, "Supporting hand snaps to the fore-end")
+	hands.tick(STEP, camera, null, null, false, rifle, false)
+	_check(not hands._rig.visible, "VR-only hands stay hidden without active VR trackers")
 	hands.free()
 
 

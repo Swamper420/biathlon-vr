@@ -93,14 +93,16 @@ func burst(pos: Vector3) -> void:
 
 func _metal(pos: Vector3) -> void:
 	var at := pos + Vector3.BACK * .10
-	_emit(Shape.RING, at, Vector3.ZERO, Vector2(.18, .92), .55, 1, Color("ff6a12"))
-	_emit(Shape.CLOUD, at, Vector3(0, .25, .5), Vector2(.16, .55), .9, 3, Color("5d6b7c", .5))
-	for i in _count(12):
+	# Crisp dual ring + bright spark burst so 50 m hits pop unmistakably in VR.
+	_emit(Shape.RING, at, Vector3.ZERO, Vector2(.22, 1.15), .50, 1.0, Color("ff8c28"))
+	_emit(Shape.RING, at, Vector3.ZERO, Vector2(.14, .72), .32, 1.4, Color("fff0a8"))
+	_emit(Shape.CLOUD, at, Vector3(0, .28, .55), Vector2(.18, .60), .85, 3.0, Color("66788c", .48))
+	for i in _count(16):
 		var angle := _rng.randf() * TAU
-		var out := Vector3(cos(angle), sin(angle), _rng.randf_range(.3, 1.1)) * _rng.randf_range(2.5, 6.5)
-		_emit(Shape.SPARK, at, out, Vector2(.30, .10), _rng.randf_range(.28, .55), 2.2, Color("ffc04a"))
+		var out := Vector3(cos(angle), sin(angle), _rng.randf_range(.35, 1.25)) * _rng.randf_range(3.0, 7.2)
+		_emit(Shape.SPARK, at, out, Vector2(.34, .12), _rng.randf_range(.28, .58), 2.1, Color("ffd25a") if i % 2 == 0 else Color("ff8c28"))
 	for i in _count(8):
-		_emit(Shape.CHUNK, at, _around(1.7) + Vector3(0, 1.7, 1.1), Vector2(.06, .05), _rng.randf_range(.45, .8), .8, Color("11182a"))
+		_emit(Shape.CHUNK, at, _around(1.8) + Vector3(0, 1.8, 1.2), Vector2(.06, .05), _rng.randf_range(.45, .8), .8, Color("11182a"))
 
 
 func _snow(pos: Vector3) -> void:

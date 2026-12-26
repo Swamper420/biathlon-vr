@@ -136,9 +136,9 @@ func react(event: String) -> void:
 	_ambience.react(event)
 
 
-func glide(speed: float, edging: float, draft: bool) -> void:
-	_ambience.glide(speed,edging,draft)
-	_music.drive = clampf(speed/11.5,0,1)
+func glide(speed: float, edging: float, draft: bool, brake := 0.0, flow := 0.0) -> void:
+	_ambience.glide(speed, clampf(maxf(edging, brake * 1.15), 0.0, 1.0), draft)
+	_music.drive = clampf(speed / 11.5 + flow * 0.14, 0.0, 1.0)
 
 
 ## Wind, ambience and music follow the race. state is BiathlonGame.GameState.

@@ -16,13 +16,6 @@ func _check(condition: bool, message: String) -> void:
 		print("PASS ",message)
 
 
-func _key(code: Key) -> void:
-	var event := InputEventKey.new()
-	event.keycode = code
-	event.pressed = true
-	game._unhandled_input(event)
-
-
 func _loop() -> void:
 	var start := game.ski_progress
 	for i in 500:
@@ -42,49 +35,49 @@ func _run() -> void:
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
-	_key(KEY_B)
-	_key(KEY_1)
+	game._on_menu_action("bots")
+	game.start_race("sprint")
 	game._process(.01)
 	_check(game.field.racers.size() == 2,"Bot joins race")
-	_key(KEY_T)
+	game.field.contact("tackle")
 	_check(game.field.bots[-1].delay > 0,"Tackle delays nearby bot")
 	for lap in [1,2]:
 		_loop()
 		_check(game.current_lap == lap and game.state == game.GameState.SHOOTING,"Track leads to range")
 		var mat := game._course.lane_position(game.lane)
 		_check(game._feet().x < mat.x and mat.x-game._feet().x < 7,"Stops just before the own mat")
-		_key(KEY_P)
-		_key(KEY_G)
+		game.vr_sim_button("ax_button", true)
+		game.vr_sim_rifle("draw")
 		_check(not game.poles_down and not game._rifle.drawn,"Cannot drop or draw on the trail")
 		game.position = game._course.lane_position(game.lane)
-		_key(KEY_G)
+		game.vr_sim_rifle("draw")
 		_check(not game._rifle.drawn,"Cannot draw with poles")
-		_key(KEY_P)
-		_key(KEY_G)
-		_key(KEY_L)
+		game.vr_sim_button("ax_button", true)
+		game.vr_sim_rifle("draw")
+		game.vr_sim_rifle("load")
 		if lap == 2:
 			_check(game._rifle.ammo_in_mag == 0 and not game._rifle.seated,"The old magazine comes out first")
-			_key(KEY_L)
+			game.vr_sim_rifle("load")
 		_check(game._rifle.ammo_in_mag == 5,"Load on mat")
 		game.heart_rate_bpm = 72
 		for i in 5:
-			_key(KEY_B)
-			_key(KEY_B)
+			game.vr_sim_rifle("bolt")
+			game.vr_sim_rifle("bolt")
 			# Fire at four distinct targets and repeat one hit.
 			var target: BiathlonTarget = game._course.targets[mini(i,3)]
-			game._camera.look_at(target.global_position)
+			game.vr_sim_aim(target.global_position)
 			game._process(.01)
-			game._primary()
+			game.vr_sim_primary()
 			for frame in 180:
 				if game.incoming == 0:
 					break
 				await physics_frame
 		_check(game.stage_done and game.penalties == 1,"Duplicate hit incurs one loop")
 		game._affected("throw",{"landing": Vector3(3,0,4)},-1)
-		_key(KEY_P)
+		game.vr_sim_button("ax_button", true)
 		_check(game.poles_down,"Must retrieve displaced poles")
 		game.position = game.poles
-		_key(KEY_P)
+		game.vr_sim_button("ax_button", true)
 		game.position = mat+Vector3(1.5,0,5)
 		var before := game._feet()
 		game._walk(.01)

@@ -1,6 +1,6 @@
 class_name BiathlonGame
 extends XROrigin3D
-## Main OpenXR / Desktop bootstrap and Biathlon VR race loop.
+## Main OpenXR VR bootstrap and Biathlon VR race loop (VR-only).
 ## Supports Windows PCVR (x86_64) and Valve Steam Frame (Linux ARM64).
 
 enum GameState { MENU, SKIING, SHOOTING, FINISHED }
@@ -60,6 +60,11 @@ var _strokes_seen := 0
 var _go_time := 0.0
 var _edge_depth := 0.0
 var _edge_pulse := 0.0
+var _feel_pulse := 0.0
+var _brake_amount := 0.0
+var _carve_angle := 0.0
+var _mat_cued := false
+var _final_sprint_cued := false
 var _anchor := Vector3.ZERO
 var _exhaling := false
 var _stride := 0.0
@@ -97,7 +102,10 @@ var _projectiles := Node3D.new()
 
 var xr_interface: OpenXRInterface
 var is_vr_active: bool = false
-var foveation_level: int = 0
+var vr_required_blocked: bool = false
+var foveation_level: int = 3
+var _foveation_manual: bool = false
+var _vr_notice_layer: CanvasLayer
 
 var state: GameState = GameState.MENU
 var selected_mode: String = "sprint"  # "sprint", "individual", "pursuit" or "practice"
@@ -125,8 +133,6 @@ var _menu_root := Display.new()
 var _hud := Display.new()
 var _hovered := ""
 var _hud_time := 0.0
-var _desktop_yaw: float = 0.0
-var _desktop_pitch: float = 0.0
 var _last_trigger_pressed: bool = false
 var _rng := RandomNumberGenerator.new()
 
@@ -157,9 +163,7 @@ func _ready() -> void:
 
 	_rifle = BiathlonRifle.new()
 	_rifle.fired.connect(_on_rifle_fired)
-	_rifle.handled.connect(func(sound: String) -> void:
-		# Pulling a magazine is the insert, lower and duller.
-		_sfx.play("mag_in" if sound == "mag_out" else sound,-8,.8 if sound == "mag_out" else 1.0))
+	_rifle.handled.connect(_on_rifle_handled)
 	add_child(_rifle)
 	add_child(hands)
 	hands.build(Field.View.COLORS[2])
@@ -192,6 +196,29 @@ func _apply_settings() -> void:
 	atmosphere.apply(preset,quality)
 	stadium.apply(preset,quality)
 	_sfx.apply_settings()
+	if not _foveation_manual:
+		_apply_foveation_level(3 if quality == 0 else 2)
+
+
+func _haptic(hand: XRController3D, freq: float, amp: float, dur: float) -> void:
+	if is_vr_active and hand and hand.get_is_active():
+		hand.trigger_haptic_pulse("haptic", freq, clampf(amp, 0.0, 1.0), dur, 0.0)
+
+
+func _haptic_both(freq: float, amp: float, dur: float) -> void:
+	_haptic(_left_hand, freq, amp, dur)
+	_haptic(_right_hand, freq, amp, dur)
+
+
+func _on_rifle_handled(sound: String) -> void:
+	match sound:
+		"draw":
+			_sfx.play("poles", -8, 1.35)
+			_haptic(_right_hand, 145, 0.34, 0.04)
+		"mag_out":
+			_sfx.play("mag_in", -8, 0.8)
+		_:
+			_sfx.play(sound, -8, 1.0)
 
 
 ## Stand the player at their real height. The headset is taken to be at eye
@@ -203,12 +230,8 @@ func calibrate() -> void:
 		if GameSettings.height() > 0 and _camera.position.y > .3:
 			_raise = GameSettings.eye_height()-_camera.position.y
 	elif state != GameState.MENU:
-		_camera.position.y = _desktop_eye()
+		_camera.position.y = GameSettings.eye_height() if GameSettings.height() > 0 else 1.55
 	_set_lift()
-
-
-func _desktop_eye() -> float:
-	return GameSettings.eye_height() if GameSettings.height() > 0 else 1.55
 
 
 func _set_lift() -> void:
@@ -225,6 +248,60 @@ func _sunk() -> float:
 	return smoothstep(0,.32,t)*(1-smoothstep(TUMBLE-.9,TUMBLE,t))
 
 
+func _is_automated_run() -> bool:
+	return DisplayServer.get_name() == "headless" or OS.get_cmdline_args().has("--script")
+
+
+func is_vr_required_screen_shown() -> bool:
+	return vr_required_blocked and _vr_notice_layer != null and _vr_notice_layer.visible
+
+
+func _show_vr_required_notice() -> void:
+	if _vr_notice_layer:
+		_vr_notice_layer.show()
+		return
+	_vr_notice_layer = CanvasLayer.new()
+	_vr_notice_layer.layer = 100
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.11, 0.19, 0.96)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vr_notice_layer.add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vr_notice_layer.add_child(center)
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.19, 0.31, 1.0)
+	style.border_color = Color(0.13, 0.90, 0.70, 1.0)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(36)
+	panel.add_theme_stylebox_override("panel", style)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 18)
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "BIATHLON VR — VR HEADSET REQUIRED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 32)
+	title.add_theme_color_override("font_color", Color(0.13, 0.90, 0.70))
+	box.add_child(title)
+	var body := Label.new()
+	body.text = "Biathlon VR is an OpenXR VR-only game.\n\nNo OpenXR headset was detected.\nConnect your VR headset (SteamVR, Valve Steam Frame, or OpenXR runtime) and relaunch."
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_theme_font_size_override("font_size", 20)
+	body.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	box.add_child(body)
+	var quit_btn := Button.new()
+	quit_btn.text = "Quit"
+	quit_btn.custom_minimum_size = Vector2(180, 48)
+	quit_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	box.add_child(quit_btn)
+	add_child(_vr_notice_layer)
+
+
 func _init_openxr() -> void:
 	xr_interface = XRServer.find_interface("OpenXR") as OpenXRInterface
 	if xr_interface and not xr_interface.is_initialized():
@@ -233,9 +310,8 @@ func _init_openxr() -> void:
 		if DisplayServer.get_name() != "headless":
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		get_viewport().use_xr = true
-		if xr_interface.is_foveation_supported() and foveation_level > 0:
-			get_viewport().vrs_mode = Viewport.VRS_XR
 		is_vr_active = true
+		vr_required_blocked = false
 		_apply_foveation_level(foveation_level)
 		var hz := xr_interface.get_display_refresh_rate()
 		if hz > 0.0:
@@ -248,6 +324,9 @@ func _init_openxr() -> void:
 		is_vr_active = false
 		if _camera:
 			_camera.position = Vector3(0.0, 1.55, 0.0)
+		if not _is_automated_run():
+			vr_required_blocked = true
+			_show_vr_required_notice()
 
 
 func _apply_foveation_level(level: int) -> void:
@@ -259,13 +338,33 @@ func _apply_foveation_level(level: int) -> void:
 
 
 func cycle_foveation() -> int:
+	_foveation_manual = true
 	_apply_foveation_level(foveation_level + 1)
 	_update_hud()
 	return foveation_level
 
 
+## Programmatic VR rig/controller simulation hooks for automated headless tests.
+func vr_sim_button(action_name: String, left: bool = false) -> void:
+	_on_vr_button_pressed(action_name, left)
+
+
+func vr_sim_primary() -> void:
+	_primary()
+
+
+func vr_sim_rifle(action_name: String) -> void:
+	if _ready_to_shoot():
+		_rifle.sim_action(action_name)
+
+
+func vr_sim_aim(target_pos: Vector3) -> void:
+	if _camera:
+		_camera.look_at(target_pos)
+
+
 func start_race(mode: String = "sprint") -> void:
-	if lan.busy or (mode == "practice" and lan.connected):
+	if vr_required_blocked or lan.busy or (mode == "practice" and lan.connected):
 		return
 	if mode == "practice":
 		_begin(mode,0,[1])
@@ -317,6 +416,10 @@ func _begin(mode: String, count: int, ids: Array) -> void:
 	_strokes_seen = 0
 	_go_time = 0
 	_edge_depth = 0
+	_brake_amount = 0
+	_carve_angle = 0
+	_mat_cued = false
+	_final_sprint_cued = false
 	_untracked = 0
 	_carry = Vector3.ZERO
 	_early = false
@@ -339,11 +442,8 @@ func _begin(mode: String, count: int, ids: Array) -> void:
 	if is_vr_active:
 		rotation.y = -PI/2 - _camera.rotation.y
 	else:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_camera.position.y = _desktop_eye()
-		_desktop_yaw = -PI/2
-		_desktop_pitch = 0
-		_camera.rotation = Vector3(0,_desktop_yaw,0)
+		_camera.position.y = GameSettings.eye_height() if GameSettings.height() > 0 else 1.55
+		_camera.rotation = Vector3(0,-PI/2,0)
 	if practice:
 		_practice_stage()
 	else:
@@ -354,8 +454,6 @@ func _practice_stage() -> void:
 	if is_vr_active:
 		rotation.y = -_camera.rotation.y
 	else:
-		_desktop_yaw = 0
-		_desktop_pitch = 0
 		_camera.rotation = Vector3.ZERO
 	position = _course.lane_position(lane) - _head_offset() + Vector3.UP*_lift
 	penalties = 0
@@ -400,10 +498,12 @@ func _count_down(before: float) -> void:
 	if left > 0:
 		if left <= 3 and ceili(left) != ceili(before):
 			_sfx.play("count",-4)
+			_haptic_both(160, 0.28, 0.04)
 		return
 	_waiting = false
 	_go_time = .9
 	_sfx.play("go",-2)
+	_haptic_both(110, 0.72, 0.14)
 	_react("start")
 	if _early:
 		stun = FUMBLE
@@ -424,14 +524,9 @@ func open_menu() -> void:
 	for hand in 2:
 		mischief.lose(hand)
 	_companion.hide()
-	# Straight ahead of the headset but upright. A monitor shows it centred.
-	if is_vr_active:
-		var turn := Basis(Vector3.UP,_camera.rotation.y)
-		_menu_root.transform = Transform3D(turn,_camera.position+turn*Vector3(0,-.1,-2.9))
-	else:
-		_camera.fov = _normal_fov
-		_menu_root.transform = _camera.transform*Transform3D(Basis.IDENTITY,Vector3(0,0,-3.05))
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# Straight ahead of the headset, upright.
+	var turn := Basis(Vector3.UP,_camera.rotation.y)
+	_menu_root.transform = Transform3D(turn,_camera.position+turn*Vector3(0,-.1,-2.9))
 	_show_panels()
 	_menu_root.open("pause")
 	_update_hud()
@@ -444,8 +539,6 @@ func _close_menu() -> void:
 	_pause(false)
 	poling.reset()
 	strike.reset()
-	if not is_vr_active:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_show_panels()
 	_update_hud()
 
@@ -507,12 +600,9 @@ func _menu() -> void:
 	_menu_root.transform = Transform3D(Basis(Vector3.UP,.16),Vector3(-1.42,1.6-_lift,-3.05))
 	_companion.show()
 	if not is_vr_active:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_camera.rotation = Vector3.ZERO
 		_camera.fov = _normal_fov
 		_camera.position.y = 1.45
-		_desktop_yaw = 0
-		_desktop_pitch = 0
 	_course.select_lane(-1)
 	_rifle.reset_stage()
 	_set_state(GameState.MENU)
@@ -527,7 +617,25 @@ func _clear_shots() -> void:
 	snow.clear()
 
 
-func simulate_ski_push(intensity: float = 1.0, automatic := false) -> void:
+func _ski_flow() -> float:
+	return float(ski_motion.get("flow")) if "flow" in ski_motion else ski_motion.rhythm
+
+
+func _ski_flow_combo() -> int:
+	return int(ski_motion.get("flow_combo")) if "flow_combo" in ski_motion else 0
+
+
+func _ski_technique_name() -> String:
+	if "technique_name" in ski_motion:
+		return str(ski_motion.get("technique_name"))
+	if tuck.amount > 0.5 and ski_motion.coasting() > 0.45:
+		return "tuck"
+	if _brake_amount > 0.25:
+		return "brake"
+	return "double_pole" if ski_velocity > 1.0 else "coast"
+
+
+func simulate_ski_push(intensity: float = 1.0, automatic := false, technique := 1, hand := 3) -> void:
 	if state != GameState.SKIING or stun > 0 or intensity <= 0 or paused:
 		return
 	if held():
@@ -537,8 +645,13 @@ func simulate_ski_push(intensity: float = 1.0, automatic := false) -> void:
 			notice = "Too early!"
 			notice_time = 1.2
 			_sfx.play("alert",-6)
+			_haptic_both(70, 0.55, 0.12)
 		return
-	var gain := ski_motion.stroke(intensity,automatic)
+	var gain: Vector2
+	if ski_motion.has_method("max_speed_for"):
+		gain = ski_motion.call("stroke", intensity, automatic, technique, hand)
+	else:
+		gain = ski_motion.stroke(intensity, automatic)
 	if gain.x <= 0:
 		return
 	logbook.strokes += 1
@@ -548,16 +661,25 @@ func simulate_ski_push(intensity: float = 1.0, automatic := false) -> void:
 		gain.x += 1.3
 		notice = "Perfect start!"
 		notice_time = 1.5
+		_haptic_both(150, 0.55, 0.08)
 	if _strokes_seen == 4:
 		records.learn("poling")
-	ski_velocity = minf(ski_velocity + gain.x, ski_motion.MAX_SPEED)
+	var top_cap: float = float(ski_motion.call("max_speed_for", technique)) if ski_motion.has_method("max_speed_for") else ski_motion.MAX_SPEED
+	ski_velocity = minf(ski_velocity + gain.x, top_cap)
 	heart_rate_bpm = minf(heart_rate_bpm + gain.y, 186.0)
-	if is_vr_active:
-		for hand in [_left_hand,_right_hand]:
-			hand.trigger_haptic_pulse("haptic",80,minf(gain.x*.08,.45),.035,0)
+	var flow := _ski_flow()
+	var amp := clampf(gain.x * 0.11 + flow * 0.12, 0.14, 0.60)
+	var freq := 85.0 + flow * 35.0
+	if hand == 1:
+		_haptic(_left_hand, freq, amp, 0.045)
+	elif hand == 2:
+		_haptic(_right_hand, freq, amp, 0.045)
+	else:
+		_haptic_both(freq, amp, 0.045)
 	snow.plant(gain.x)
-	_sfx.play("pole_plant",-10)
-	_sfx.play("ski_push",-6)
+	var pitch := 1.0 + flow * 0.10
+	_sfx.play("pole_plant", -9.5, pitch)
+	_sfx.play("ski_push", -5.5, pitch)
 
 
 func _set_state(new_state: GameState) -> void:
@@ -571,6 +693,9 @@ func _set_state(new_state: GameState) -> void:
 		_rifle.reset_stage()
 		stage_done = false
 		poles_down = false
+		_mat_cued = false
+		_brake_amount = 0.0
+		_carve_angle = 0.0
 		logbook.arrive(race_time)
 		_shot_time = 0
 		_wind_base = [1.2,-2.8,3.7,-1.9][(current_lap-1)%4]
@@ -655,7 +780,7 @@ func _process(delta: float) -> void:
 		_update_hud()
 
 
-## Point, click and keep the panel up to date, over a stopped race too.
+## Point, click and keep the panel up to date, over a stopped race too (VR pointer only).
 func _menu_input(delta: float) -> void:
 	_update_button_hover()
 	if is_vr_active:
@@ -666,8 +791,6 @@ func _menu_input(delta: float) -> void:
 		_repeat_button(delta,pressed)
 		if paused:
 			hands.tick(delta,_camera,_left_hand,_right_hand,true,_rifle,false)
-	else:
-		_repeat_button(delta,Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 	if state == GameState.MENU and _hud_time <= 0:
 		_hud_time = .09
 		stadium.scoreboard([])
@@ -711,6 +834,8 @@ func tumble(title: String, what: String) -> bool:
 		ski_velocity = 0
 		tuck.hold(0,1)
 		poling.reset()
+		if ski_motion.has_method("set_fallen"):
+			ski_motion.call("set_fallen", true, 1.0, what)
 	else:
 		_carry = Vector3.ZERO
 		_rifle.slap(Vector2(_rng.randf_range(1.5,3),_rng.randf_range(-3,3)))
@@ -719,16 +844,17 @@ func tumble(title: String, what: String) -> bool:
 	_sfx.play("poles",-6)
 	impacts.burst(_feet()-_camera.global_basis.z*Vector3(1,0,1)*.7+Vector3.UP*.05)
 	_react("miss")
-	if is_vr_active:
-		for hand in [_left_hand,_right_hand]:
-			hand.trigger_haptic_pulse("haptic",60,.9,.3,0)
+	_haptic_both(50, 0.95, 0.32)
 	return true
 
 
 func _get_up(delta: float) -> void:
 	if fallen <= -MERCY:
 		return
+	var was_down := fallen > 0.0
 	fallen = maxf(fallen-delta,-MERCY)
+	if was_down and fallen <= 0.0 and ski_motion.has_method("set_fallen"):
+		ski_motion.call("set_fallen", false, 0.0, "")
 	_set_lift()
 	if not is_vr_active:
 		_camera.rotation.z = .5*_sunk()
@@ -754,12 +880,7 @@ func _update_body(delta: float) -> void:
 		var volume := lerpf(-18,-5,clampf((heart_rate_bpm-115)/70,0,1))
 		_sfx.play("heartbeat",volume)
 	_breathe()
-	var braced := not is_vr_active and _ready_to_shoot() and _rifle.drawn and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	if not is_vr_active:
-		_camera.fov = lerpf(_camera.fov,42 if braced else _normal_fov,1-exp(-delta*14))
-		var magnification := tan(deg_to_rad(_normal_fov)*.5) / tan(deg_to_rad(_camera.fov)*.5)
-		_hud.position.z = -2*magnification
-	_rifle.set_motion(delta,lungs.chest,lungs.pulse,not Rules.standing(selected_mode,current_lap),braced)
+	_rifle.set_motion(delta,lungs.chest,lungs.pulse,not Rules.standing(selected_mode,current_lap),false)
 	_update_assist()
 	_rifle.update_pose(_camera,_left_hand,_right_hand,is_vr_active,_ready_to_shoot(),heart_rate_bpm)
 	if state != GameState.FINISHED:
@@ -780,6 +901,29 @@ func _update_assist() -> void:
 	_rifle.set("assist_targets",open)
 
 
+func _held_item_code() -> int:
+	if mischief.victim != 0:
+		return 6  # STOLEN_POLES
+	if _rifle.drawn:
+		var busy := _rifle.manipulating()
+		if busy == "bolt":
+			return 4  # RIFLE_BOLT
+		if busy == "magazine":
+			return 5  # RIFLE_MAG
+		return 3  # RIFLE
+	return 1 if poles_down else 2  # NONE / POLES
+
+
+func _active_tech_for_avatar(prone: bool) -> String:
+	if state == GameState.SHOOTING:
+		if _rifle.drawn:
+			return "prone_shoot" if prone else "stand_shoot"
+		return "walk"
+	if state == GameState.SKIING:
+		return _ski_technique_name()
+	return "idle"
+
+
 func _snapshot() -> Dictionary:
 	var mask := 0
 	for target in _course.targets:
@@ -788,12 +932,26 @@ func _snapshot() -> Dictionary:
 	var order := Logbook.progress(current_lap,ski_progress,state == GameState.SHOOTING,logbook.shot_results.size(),penalties,leaving)
 	if state == GameState.FINISHED:
 		order = total_laps*1000.0
+	var feet_pos := _feet()
+	var yaw := _camera.global_rotation.y
 	# Say prone only when the rifle really is low. Physical posture is optional.
 	var prone := _rifle.drawn and _rifle.global_position.y < .9 and not Rules.standing(selected_mode,current_lap)
-	var sent := {"progress": order,"prone": prone,"fallen": fallen > .7,"pos": _feet(), "yaw": _camera.global_rotation.y, "ski": state == GameState.SKIING,
+	var head_h := clampf(_camera.global_position.y - feet_pos.y, 0.2, 2.2)
+	var head_eul := _camera.global_basis.get_euler()
+	var sent := {"progress": order,"prone": prone,"fallen": fallen > .7,"fall_t": maxf(0.0, fallen),
+		"pos": feet_pos, "yaw": yaw, "ski": state == GameState.SKIING,
+		"head": Vector3(head_eul.x, angle_difference(yaw, head_eul.y), head_eul.z), "head_h": head_h,
+		"tech": _active_tech_for_avatar(prone), "carve": clampf(_carve_angle, -1.0, 1.0),
+		"tuck": tuck.amount if state == GameState.SKIING else 0.0, "item": _held_item_code(),
 		"sights": Vector2i(_rifle.windage,_rifle.elevation),
 		"gun": _rifle.global_transform, "drawn": _rifle.drawn, "hits": mask, "lap": current_lap,
 		"down": poles_down, "poles": poles, "time": race_time if state == GameState.FINISHED else 0.0}
+	if is_vr_active:
+		var skier_inv := Transform3D(Basis(Vector3.UP, yaw), feet_pos).affine_inverse()
+		if _left_hand and _left_hand.get_has_tracking_data():
+			sent.lhand = skier_inv * _left_hand.global_transform
+		if _right_hand and _right_hand.get_has_tracking_data():
+			sent.rhand = skier_inv * _right_hand.global_transform
 	if mischief.victim:
 		sent.carry = mischief.victim
 		sent.loot = mischief.loot
@@ -803,23 +961,32 @@ func _snapshot() -> Dictionary:
 func _strokes(delta: float) -> void:
 	if menu_open:
 		tuck.hold(0,delta)
+		_brake_amount = 0.0
+		_carve_angle = 0.0
 		return
 	if is_vr_active:
 		if _left_hand.get_has_tracking_data() and _right_hand.get_has_tracking_data():
 			_untracked = 0
-			simulate_ski_push(poling.sample(_left_hand.position,_right_hand.position,_camera.transform,delta))
+			if poling.has_method("sample_motion"):
+				var motion: Dictionary = poling.call("sample_motion", _left_hand.position, _right_hand.position, _camera.transform, delta)
+				_brake_amount = float(motion.get("brake", 0.0))
+				_carve_angle = float(motion.get("carve", 0.0))
+				var impulse := float(motion.get("impulse", 0.0))
+				if impulse > 0.0:
+					simulate_ski_push(impulse, false, int(motion.get("technique", 1)), int(motion.get("hand", 3)))
+			else:
+				_brake_amount = 0.0
+				_carve_angle = 0.0
+				simulate_ski_push(poling.sample(_left_hand.position,_right_hand.position,_camera.transform,delta))
 			tuck.track(_camera.transform,_left_hand.position,_right_hand.position,delta)
 			_trip()
 		else:
 			_untracked += delta
+			_brake_amount = 0.0
+			_carve_angle = 0.0
 			poling.lose(delta)
 			strike.reset()
 			tuck.hold(0,delta)
-	else:
-		var low := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_CTRL)
-		tuck.hold(float(low),delta)
-		if not low and Input.is_key_pressed(KEY_W) and ski_motion.auto_ready():
-			simulate_ski_push(.86,true)
 
 
 ## A pole planted between the skis stops them dead.
@@ -851,12 +1018,22 @@ func _ski(delta: float) -> void:
 	ski_progress = minf(step.x,_length())
 	_hold_line(step.y,delta)
 	position = _course.track_position(ski_progress,lateral,penalty) + _anchor + Vector3.UP*_lift
-	ski_velocity = ski_motion.glide(ski_velocity,delta,ski_progress,penalty,forward,low,edging,draft)
+	if ski_motion.has_method("max_speed_for"):
+		ski_velocity = ski_motion.call("glide", ski_velocity, delta, ski_progress, penalty, forward, low, edging, draft, _brake_amount, _carve_angle)
+	else:
+		ski_velocity = ski_motion.glide(ski_velocity,delta,ski_progress,penalty,forward,low,edging,draft)
 	_recover(delta,low)
-	_sfx.glide(ski_velocity,maxf(edging,_edge_depth),drafting)
+	var flow := _ski_flow()
+	_sfx.glide(ski_velocity,maxf(edging,_edge_depth),drafting,_brake_amount,flow)
+	_ski_haptics(delta, edging, low)
 	coach.practise("tuck",low > .6 and ski_motion.grade < -2,delta,2)
+	coach.practise("diagonal",_ski_technique_name() == "diagonal_stride" and ski_motion.grade > 2.5,delta,2)
 	coach.practise("draft",drafting,delta,3)
-	coach.practise("rhythm",ski_motion.rhythm > .7,delta,5)
+	coach.practise("rhythm",maxf(ski_motion.rhythm, flow) > .7,delta,5)
+	if not penalty and not leaving and current_lap == total_laps and not _final_sprint_cued and ski_progress > CoursePath.LAP - 140.0:
+		_final_sprint_cued = true
+		feedback.banner("FINAL SPRINT!","Push to the finish arch!",true,2.2)
+		_haptic_both(140, 0.45, 0.08)
 	if ski_progress < _length():
 		return
 	if penalty:
@@ -905,6 +1082,28 @@ func _hold_line(target: float, delta: float) -> void:
 		hand.trigger_haptic_pulse("haptic",55,.22,.05,0)
 
 
+func _ski_haptics(delta: float, edging: float, low: float) -> void:
+	if not is_vr_active or ski_velocity < 1.2:
+		return
+	_feel_pulse -= delta
+	if _feel_pulse > 0.0:
+		return
+	var speed_ratio := clampf(ski_velocity / 11.5, 0.0, 1.3)
+	var carve_mag := maxf(edging, maxf(_brake_amount, absf(_carve_angle) * 0.7))
+	if _brake_amount > 0.25:
+		_feel_pulse = 0.065
+		_haptic_both(65.0 + 35.0 * speed_ratio, clampf(_brake_amount * 0.38 * speed_ratio, 0.08, 0.45), 0.045)
+	elif carve_mag > 0.28:
+		_feel_pulse = 0.08
+		_haptic_both(75.0 + 30.0 * speed_ratio, clampf(carve_mag * 0.24 * speed_ratio, 0.05, 0.30), 0.04)
+	elif drafting:
+		_feel_pulse = 0.11
+		_haptic_both(48.0, clampf(0.08 + draft * 0.10, 0.08, 0.18), 0.05)
+	elif low > 0.6 and ski_velocity > 9.5:
+		_feel_pulse = 0.10
+		_haptic_both(58.0, clampf((ski_velocity - 9.0) * 0.045, 0.05, 0.22), 0.045)
+
+
 ## Effort settles while gliding, faster in a tuck and slower on an empty reserve.
 func _recover(delta: float, low: float) -> void:
 	var rest := 76 + (100-ski_motion.stamina)*.14
@@ -923,26 +1122,26 @@ func _length() -> float:
 	return _course.stop_at(lane)
 
 
-func _walk(delta: float) -> void:
+func _walk(delta: float, sim_stick := Vector2.ZERO) -> void:
 	ski_motion.rest(delta)
 	# Slow enough that the pulse a skier arrives with is still there to shoot with.
 	heart_rate_bpm = lerpf(heart_rate_bpm,72,1-exp(-delta*.055))
-	var stick := Vector2.ZERO
+	var stick := sim_stick
 	if menu_open or fallen > 0:
-		pass
+		stick = Vector2.ZERO
 	elif is_vr_active:
 		stick = _left_hand.get_vector2("primary")
 		if stick.length() < .2:
 			stick = Vector2.ZERO
-	else:
-		stick.x = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
-		stick.y = float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
 	stick = stick.limit_length()
 	var motion := Vector3(stick.x,0,-stick.y).rotated(Vector3.UP,_camera.global_rotation.y)
 	if _course.on_mat(_feet(),lane):
 		_carry = Vector3.ZERO
 		if logbook.ready <= 0:
 			logbook.ready = race_time
+		if not _mat_cued and not stage_done:
+			_mat_cued = true
+			_haptic_both(130, 0.22, 0.035)
 	# Glide to a stop out of the last stroke instead of freezing on the trail.
 	position = (position + (motion*3.1+_carry)*delta).clamp(Vector3(-20,_lift,-1),Vector3(19,_lift,13))
 	_carry = _carry.move_toward(Vector3.ZERO,delta*15)
@@ -952,6 +1151,11 @@ func _walk(delta: float) -> void:
 		_sfx.play("step",-12)
 	if stage_done and not poles_down and absf(_feet().z - _course.START.z) <= SOFT_EDGE:
 		_ski_on()
+
+
+func vr_sim_walk(stick: Vector2, delta: float) -> void:
+	if state == GameState.SHOOTING:
+		_walk(delta, stick)
 
 
 ## Back on the trail beside the own mat. The arch ahead leads to the penalty
@@ -985,6 +1189,7 @@ func _pole_action() -> void:
 	else:
 		return
 	_sfx.play("poles",-5)
+	_haptic_both(130, 0.30, 0.04)
 
 
 ## On the snow, or in the hand of whoever took them.
@@ -1063,8 +1268,9 @@ func _on_rifle_fired(muzzle_pos: Vector3, direction: Vector3) -> void:
 	bullet.hit_racer.connect(_on_bullet_hit_racer)
 	bullet.racers = field.struck
 	bullet.launch(muzzle_pos, direction * BiathlonRifle.MUZZLE_SPEED, wind_vector)
-	if is_vr_active:
-		_right_hand.trigger_haptic_pulse("haptic",120,.65,.07,0)
+	_haptic(_right_hand, 105, 0.85, 0.085)
+	if _rifle.supported:
+		_haptic(_left_hand, 85, 0.48, 0.06)
 
 
 func _on_bullet_hit_target(target: BiathlonTarget, _hit_pos: Vector3) -> void:
@@ -1074,8 +1280,9 @@ func _on_bullet_hit_target(target: BiathlonTarget, _hit_pos: Vector3) -> void:
 		_sfx.play_at("target_hit",_hit_pos,-1)
 		impacts.impact(_hit_pos,true)
 		_react("hit")
-		if is_vr_active:
-			_right_hand.trigger_haptic_pulse("haptic",220,.35,.05,0)
+		_haptic(_right_hand, 235, 0.44, 0.06)
+		if _rifle.supported:
+			_haptic(_left_hand, 220, 0.25, 0.04)
 		_resolved()
 	else:
 		_on_bullet_missed(_hit_pos)
@@ -1131,8 +1338,10 @@ func _resolved() -> void:
 		stage_done = true
 		var pace := "%.1f s on the mat   •   fastest shot %.1f s" % [logbook.finished_shooting-logbook.ready,logbook.fastest_shot]
 		if penalties == 0:
-			feedback.banner("CLEAN",pace,true,3)
-			_sfx.play("lap_chime",-3)
+			feedback.banner("CLEAN 5/5!",pace,true,3.2)
+			ski_motion.stamina = minf(100.0, ski_motion.stamina + 12.0)
+			_sfx.play("lap_chime",-2.5)
+			_haptic_both(200, 0.60, 0.12)
 			_react("clean")
 		elif practice:
 			feedback.banner("%d / 5" % (5-penalties),pace,true)
@@ -1234,73 +1443,16 @@ func _primary() -> void:
 		_sfx.play("dry_fire",-7)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if is_vr_active:
-		return
-	if menu_open:
-		_open_menu_input(event)
-	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sensitivity := .0022
-		if _rifle.drawn and _ready_to_shoot():
-			# Slow in front of the targets, quicker when turning on a rival.
-			sensitivity = .00026 if _rifle.supported else lerpf(.00055,.0018,smoothstep(.3,.7,absf(wrapf(_desktop_yaw,-PI,PI))))
-		_desktop_yaw -= event.relative.x * sensitivity
-		_desktop_pitch = clampf(_desktop_pitch - event.relative.y * sensitivity, -1.3, 1.3)
-		_camera.rotation = Vector3(_desktop_pitch,_desktop_yaw,_camera.rotation.z)
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if state != GameState.MENU and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		else:
-			_primary()
-	elif event is InputEventKey and event.pressed and not event.echo:
-		if state == GameState.MENU:
-			match event.keycode:
-				KEY_1: start_race("sprint")
-				KEY_2: start_race("individual")
-				KEY_3: start_race("practice")
-				KEY_H: _on_menu_action("host")
-				KEY_J: _on_menu_action("join")
-				KEY_B: _on_menu_action("bots")
-				KEY_4: _on_menu_action("pursuit")
-				KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT: _menu_root.navigate(event.keycode)
-				KEY_ENTER, KEY_KP_ENTER when _menu_root.pages.focus != "": _on_menu_action(_menu_root.pages.focus)
-				KEY_ESCAPE, KEY_BACKSPACE: _menu_root.open("main")
-		elif _ready_to_shoot():
-			_rifle.desktop_key(event.keycode)
-		var direction := -1 if event.shift_pressed else 1
-		match event.keycode:
-			KEY_N: _toggle_mic()
-			KEY_SPACE: simulate_ski_push()
-			KEY_P: _pole_action()
-			KEY_T: field.contact("tackle" if state == GameState.SKIING else "slap",direction)
-			KEY_X: field.contact("throw",direction)
-			KEY_C: field.contact("windage",direction)
-			KEY_V: field.contact("elevation",direction)
-			KEY_F: cycle_foveation()
-			KEY_R: _restart()
-			KEY_M, KEY_ESCAPE: open_menu()
-
-
 func _restart() -> void:
 	if not lan.connected and state != GameState.MENU:
 		start_race(selected_mode)
 
 
-func _open_menu_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_primary()
-	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT: _menu_root.navigate(event.keycode)
-			KEY_ENTER, KEY_KP_ENTER when _menu_root.pages.focus != "": _on_menu_action(_menu_root.pages.focus)
-			KEY_ESCAPE when _menu_root.pages.page != "pause": _menu_root.open("pause")
-			KEY_M, KEY_ESCAPE: _close_menu()
-			KEY_R: _restart()
-
-
 func _raycast_button() -> DiegeticButton:
-	var origin := _right_hand.global_position if is_vr_active else _camera.global_position
-	var dir := -_right_hand.global_basis.z if is_vr_active else _camera.project_ray_normal(get_viewport().get_mouse_position())
+	if not is_vr_active or _right_hand == null:
+		return null
+	var origin := _right_hand.global_position
+	var dir := -_right_hand.global_basis.z
 	var space_state := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 20.0)
 	query.collision_mask = 2
@@ -1330,6 +1482,7 @@ func _build_hud() -> void:
 	_hud.source = func() -> Dictionary: return {"speed": ski_velocity,"bpm": heart_rate_bpm,"time": race_time,
 		"penalties": penalties,"loop": on_loop(),"togo": _length()-ski_progress if penalties == 0 and not leaving else 0.0, "finish": current_lap == total_laps,
 		"stamina": ski_motion.stamina,"grade": ski_motion.grade,"cadence": ski_motion.cadence,"rhythm": ski_motion.rhythm,
+		"technique": _ski_technique_name(),"flow": _ski_flow(),"flow_combo": _ski_flow_combo(),
 		"drafting": drafting,"beat": lungs.beat,"breath_phase": lungs.phase,"wind": wind_vector.x,"ammo": _rifle.ammo_in_mag,
 		"mask": _course.targets.reduce(func(sum: int, t: BiathlonTarget) -> int: return sum | int(t.is_hit) << t.target_index,0),
 		"standing": _course.targets[0].disk_radius > .23,"hits": total_hits,"shots": total_shots,"streak": logbook.best_chain,
@@ -1410,25 +1563,23 @@ func _towards(point: Vector3) -> String:
 
 
 func _range_prompt() -> String:
-	var key := "X" if is_vr_active else "P"
 	if stage_done:
 		if practice:
-			return "%d / 5   •   [%s] Next set   •   [%s] Wind: %s   •   %s for menu" % [_course.get_hits_count(),key,
-				"Trigger" if is_vr_active else "Click",WINDS[practice_wind][0],"Y" if is_vr_active else "M"]
+			return "%d / 5   •   [X] Next set   •   [Trigger] Wind: %s   •   Y for menu" % [_course.get_hits_count(),WINDS[practice_wind][0]]
 		if poles_down:
 			var thief := field.thief_of(lan.local_id)
 			if thief:
-				return "%s has your poles! [%s] %s" % [field.names[thief],key,_towards(_own_poles())]
-			return "Collect poles [%s] %s" % [key,_towards(poles)]
+				return "%s has your poles! [X] %s" % [field.names[thief],_towards(_own_poles())]
+			return "Collect poles [X] %s" % _towards(poles)
 		var ahead := _course.track_position(minf(_course.beside(_feet().x)+2,399),1.5-SOFT_EDGE)
 		return "Step onto the trail %s   •   %d penalty loop%s" % [_towards(ahead),penalties,"" if penalties == 1 else "s"]
 	if not _course.on_mat(_feet(),lane):
-		return "Go to mat %02d %s   •   %s" % [lane+1,_towards(_course.lane_position(lane)),"Left stick" if is_vr_active else "WASD"]
+		return "Go to mat %02d %s   •   Left stick" % [lane+1,_towards(_course.lane_position(lane))]
 	if not poles_down:
-		return "[%s] Set down poles" % key
+		return "[X] Set down poles"
 	if practice and not _rifle.drawn:
-		return _rifle.hint(is_vr_active) + "   •   [%s] Change pulse" % key
-	return _rifle.hint(is_vr_active)
+		return _rifle.hint(true) + "   •   [X] Change pulse"
+	return _rifle.hint(true)
 
 
 func _update_hud() -> void:
@@ -1487,29 +1638,38 @@ func _update_results() -> void:
 		logbook.top_speed,logbook.peak_bpm,logbook.fastest_shot,logbook.best_chain]
 	_hud.update_panel({"title": "PERSONAL BEST" if logbook.record else "FINISH", "caption": summary, "rows": logbook.rows,"details":details,
 		"results": field.standings(), "results_rows": feedback.rows(field), "medal": feedback.medal(field),
-		"prompt": "%s for menu" % ("Y" if is_vr_active else "M")})
+		"prompt": "Left Y or Menu for menu"})
 
 
 func _skiing_info(info: Dictionary) -> void:
 	info.telemetry = "%d%% energy    %+.0f%%    %.0f spm" % [ski_motion.stamina,ski_motion.grade,ski_motion.cadence]
+	var tech := _ski_technique_name()
 	if _edge_depth > .3:
 		info.telemetry += "   Loose snow"
 	elif drafting:
 		info.telemetry += "   Draft -%d%% drag" % roundi(ski_motion.DRAFT_SAVING*100*draft)
-	elif tuck.amount > .5:
+	elif tuck.amount > .5 or tech == "tuck":
 		info.telemetry += "   Tuck"
+	elif tech == "brake":
+		info.telemetry += "   Brake"
+	elif tech == "skate":
+		info.telemetry += "   Skate"
+	elif tech == "diagonal_stride":
+		info.telemetry += "   Diagonal"
+	elif _ski_flow_combo() >= 2:
+		info.telemetry += "   Flow ×%d" % _ski_flow_combo()
 	elif ski_motion.rhythm > .7:
 		info.telemetry += "   Sync"
 	info.title = "PENALTY ×%d" % penalties if penalties else "LAP   %d / %d" % [mini(current_lap+int(leaving),total_laps),total_laps]
 	info.stats = "%.0f m    %.1f m/s    %.0f bpm    %.1f s" % [ski_progress,ski_velocity,heart_rate_bpm,race_time]
 	info.progress = ski_progress/CoursePath.length(on_loop())
-	info.hint = field.contact_hint(is_vr_active)
+	info.hint = field.contact_hint(true)
 	info.prompt = ""
 	if held():
 		var left := _until_start()
 		if left <= 3:
 			info.countdown = str(ceili(left))
-		info.prompt = "You start in %d s" % ceili(left) if left > START_DELAY else ("Push on GO" if is_vr_active else "Tap Space on GO, then hold W")
+		info.prompt = "You start in %d s" % ceili(left) if left > START_DELAY else "Push on GO"
 		info.hint = _rival_to_watch()
 		return
 	if _go_time > 0:
@@ -1521,9 +1681,9 @@ func _skiing_info(info: Dictionary) -> void:
 	elif direction != "↑":
 		info.prompt = direction
 	elif ski_progress < 1 and ski_velocity < 1:
-		info.prompt = "Sweep both hands back together" if is_vr_active else "Hold W to ski   •   Mouse to steer"
+		info.prompt = "Sweep both hands back together to double pole"
 	else:
-		info.prompt = coach.skiing(is_vr_active,{"penalty": penalties > 0,"to_range": INF if current_lap == total_laps else _length()-ski_progress,
+		info.prompt = coach.skiing(true,{"penalty": penalties > 0,"to_range": INF if current_lap == total_laps else _length()-ski_progress,
 			"grade": ski_motion.grade,"follow": field.traffic.follow})
 
 
@@ -1552,14 +1712,12 @@ func _range_info(info: Dictionary) -> void:
 		_course.get_hits_count(),_rifle.ammo_in_mag,wind_vector.x]
 	info.progress = _course.get_hits_count()/5.0
 	info.prompt = _range_prompt()
-	info.hint = field.contact_hint(is_vr_active)
+	info.hint = field.contact_hint(true)
 	if practice and stage_done:
 		info.hint = "Set %d   •   Session %d / %d   •   %d%%" % [current_lap,logbook.shots_hit,logbook.shots_taken,
 			roundi(100.0*logbook.shots_hit/maxi(1,logbook.shots_taken))]
 	elif (_shot_time > 0 or practice) and not logbook.last_shot.is_empty():
 		info.hint = logbook.last_shot
-	elif _rifle.drawn and not is_vr_active and not _rifle.supported and info.hint.is_empty():
-		info.hint = "Hold right mouse to brace"
 	elif _rifle.can_fire() and info.hint.is_empty():
 		info.hint = coach.aiming(lungs.settling)
 

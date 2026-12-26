@@ -34,6 +34,7 @@ func digest(c: Dictionary) -> Dictionary:
 		view.merge({"speed": snappedf(c.get("speed",0),.1),"progress": snappedf(c.get("progress",0),.01),
 			"togo": snappedi(ceili(c.get("togo",0)),5),"stamina": snappedi(roundi(c.get("stamina",0)),2),
 			"grade": roundi(c.get("grade",0)),"cadence": roundi(c.get("cadence",0)),"rhythm": roundi(c.get("rhythm",0)*4),
+			"technique": str(c.get("technique","")),"flow": roundi(float(c.get("flow",0))*10),"combo": int(c.get("flow_combo",0)),
 			"loop": c.get("loop",false),"finish": c.get("finish",false),"drafting": c.get("drafting",false),"gaps": _gaps(c.get("gaps",[])),"map": _map(c.get("map",[]))})
 	return view
 
@@ -109,7 +110,9 @@ func _effort(v: Dictionary) -> void:
 	kit.icon("poles",43,175,13,Kit.PALE)
 	kit.right(str(v.cadence) if v.cadence > 0 else "—",112,184,26)
 	kit.left("SPM",120,184,22,Kit.PALE)
-	if v.rhythm >= 3:
+	if v.combo >= 2:
+		kit.right("FLOW ×%d" % v.combo,284,184,24,Kit.GOLD if v.combo >= 5 else Kit.MINT)
+	elif v.rhythm >= 3:
 		kit.right("SYNC",284,184,26,Kit.MINT)
 	else:
 		kit.pips(206,168,3,v.rhythm,22,14,6)
@@ -132,17 +135,33 @@ func _race(v: Dictionary) -> void:
 	# Lower strip: lap progress above slope, slipstream and penalties.
 	kit.gauge(312,140,556,6,v.progress,accent)
 	_grade(v.grade)
-	if not v.drafting:
-		kit.left("CLIMB" if v.grade > 1 else ("DOWN" if v.grade < -1 else "FLAT"),470,184,24,Kit.PALE)
-	else:
+	if v.drafting:
 		kit.stripe(466,154,120,38,Kit.MINT)
 		kit.center("DRAFT",532,183,26,Kit.INK)
+	else:
+		var badge := _technique_badge(v.technique)
+		if badge != "":
+			var bcol := Kit.ORANGE if v.technique == "brake" else (Kit.GOLD if v.technique in ["skate","tuck"] else Kit.MINT)
+			kit.stripe(466,154,154,38,bcol)
+			kit.center(badge,548,183,22,Kit.INK)
+		else:
+			kit.left("CLIMB" if v.grade > 1 else ("DOWN" if v.grade < -1 else "FLAT"),470,184,24,Kit.PALE)
 	if penalty:
 		for i in v.penalties:
 			kit.ring(842-i*29,173,9,Kit.ORANGE,5)
 	elif v.togo > 0:
 		kit.right("%d m" % v.togo,848,183,28,Kit.PALE)
 		kit.icon("flag" if v.finish else "target",848-kit.width("%d m" % v.togo,28)-24,173,12,Kit.PALE)
+
+
+func _technique_badge(tech: String) -> String:
+	match tech:
+		"double_pole": return "DBL POLE"
+		"diagonal_stride": return "DIAGONAL"
+		"skate": return "SKATE"
+		"tuck": return "AERO TUCK"
+		"brake": return "BRAKE"
+	return ""
 
 
 func _place(v: Dictionary, accent: Color) -> void:

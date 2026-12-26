@@ -19,19 +19,21 @@ func practise(tip: String, doing: bool, delta: float, seconds: float) -> void:
 		records.learn(tip)
 
 
-func skiing(vr: bool, game: Dictionary) -> String:
+func skiing(_vr: bool, game: Dictionary) -> String:
 	if not records.knows("poling"):
-		return "Sweep both hands back together" if vr else "Hold W to ski   •   Mouse to steer"
+		return "Sweep both hands back together to double pole"
 	if game.penalty:
 		return "" if records.knows("penalty") else "One orange loop for every missed target"
 	if game.to_range < 60 and not records.knows("ease"):
-		return "Ease off now   •   A calm pulse steadies the rifle"
+		return "Ease off or flare hands wide to snowplow brake before the range"
+	if game.grade > 3.5 and not records.knows("diagonal"):
+		return "Alternate left and right poles for climbing power"
 	if game.grade < -3.5 and not records.knows("tuck"):
-		return "Lower your head, hands to chest   •   Tuck the descent" if vr else "Hold S to tuck on the descent"
+		return "Crouch with hands at chest   •   Aero-tuck the descent"
 	if game.follow < 11 and game.follow > 1.5 and not records.knows("draft"):
-		return "Follow close behind to save energy"
-	if vr and not records.knows("rhythm"):
-		return "One push per second   •   Let the skis glide"
+		return "Follow close behind to ride the slipstream"
+	if not records.knows("rhythm"):
+		return "Keep a steady cadence or sway side-to-side to build Flow"
 	return ""
 
 

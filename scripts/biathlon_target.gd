@@ -8,9 +8,9 @@ signal hit_registered(target_index: int)
 @export var disk_radius: float = 0.22
 
 const OPEN_ANGLE := -PI * 0.58
-## The paddle slams shut in the first part, then rattles against its stop.
-const FLIP_TIME := 0.36
-const SLAM := 0.36
+## The paddle slams shut crisply in the first part, then rattles against its stop.
+const FLIP_TIME := 0.30
+const SLAM := 0.30
 var is_hit := false
 var _slot := -1
 var _disks: MultiMesh
