@@ -45,7 +45,7 @@ func _physics_process(delta: float) -> void:
 	var prev_pos := global_position
 	velocity.y -= gravity * delta
 	# Crosswind drift affects slow .22 LR rounds realistically at 50m
-	velocity += wind * 0.42 * delta
+	velocity += wind * 1.3 * delta
 	var next_pos := prev_pos + velocity * delta
 
 	var space_state := get_world_3d().direct_space_state
@@ -64,4 +64,12 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 
+	# A shot that passes through the plane of the bank without a collision
+	# has a measurable miss location. Don't wait for the lifetime timer.
+	if prev_pos.z > -BiathlonCourse.RANGE_DISTANCE and next_pos.z <= -BiathlonCourse.RANGE_DISTANCE:
+		var t := (-BiathlonCourse.RANGE_DISTANCE-prev_pos.z)/(next_pos.z-prev_pos.z)
+		missed.emit(prev_pos.lerp(next_pos,t))
+		_active = false
+		queue_free()
+		return
 	global_position = next_pos

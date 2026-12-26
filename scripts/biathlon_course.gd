@@ -1,34 +1,106 @@
 class_name BiathlonCourse
 extends Node3D
-## Procedural alpine biathlon stadium, oval ski track, 50m target bank, and wind flags.
+## World-space stadium. Both circuits share a timing line beside the range.
 
 const RANGE_DISTANCE := 50.0
 const TARGET_COUNT := 5
 const TARGET_SPACING := 0.85
+const LANE_COUNT := 6
+const LANE_SPACING := 5.5
+const LAP_DISTANCE := 250.0
+const PENALTY_DISTANCE := 75.0
+const HALF_WIDTH := 4.5
+const START := Vector3(0, 0, 8)
+const BLUE := Color("1067b2")
+const ORANGE := Color("ef641f")
+const NAVY := Color("123452")
+const ICE := Color("a6c9e6")
+const MINT := Color("22e6b3")
 
 var targets: Array[BiathlonTarget] = []
 var wind_flags: Array[MeshInstance3D] = []
-var _flag_base_pos: Array[Vector3] = []
-var _time: float = 0.0
+var _pivots: Array[Vector3] = []
+var _banks: Array[Array] = []
+var _markers: Array[MeshInstance3D] = []
+var _time := 0.0
+var _scenery := preload("res://scripts/alpine_scenery.gd").new()
 
 
 func _ready() -> void:
+	top_level = true
+	global_transform = Transform3D.IDENTITY
 	_build_ground_and_track()
-	_build_target_bank()
-	_build_wind_flags()
+	_build_range()
 	_build_arch()
-	_build_alpine_scenery()
+	_scenery.build(self)
+	select_lane(-1)
+
+
+func track_direction(progress: float, penalty: bool = false) -> Vector3:
+	var angle := TAU * progress / (PENALTY_DISTANCE if penalty else LAP_DISTANCE)
+	return Vector3(cos(angle), 0, sin(angle))
+
+
+func track_position(progress: float, lateral: float = 0.0, penalty: bool = false) -> Vector3:
+	var radius := (PENALTY_DISTANCE if penalty else LAP_DISTANCE) / TAU
+	var right := track_direction(progress, penalty).cross(Vector3.UP)
+	# Integrate the same grade used by ski_motion. Keep the headset level
+	# while the world rises, with no camera roll or artificial head bob.
+	var phase := progress/radius
+	var rise := .025*(1-cos(phase)) if penalty else .075*(1-cos(phase)) - .0125*(1-cos(2*phase))
+	return START + Vector3.BACK * radius - right * (radius - lateral) + Vector3.UP*maxf(0,radius*rise)
+
+
+func advance(progress: float, lateral: float, heading: Vector3, distance: float, penalty: bool = false) -> Vector2:
+	# Measure signed centerline progress. Pointing across the trail changes
+	# lanes instead of awarding distance, and turning around loses progress.
+	var length := PENALTY_DISTANCE if penalty else LAP_DISTANCE
+	var tangent := track_direction(progress, penalty)
+	var step := Vector3(heading.x, 0, heading.z).normalized() * distance
+	return Vector2(
+		clampf(progress + step.dot(tangent), 0, length),
+		clampf(lateral + step.dot(tangent.cross(Vector3.UP)), -HALF_WIDTH, HALF_WIDTH)
+	)
+
+
+func lane_position(lane: int) -> Vector3:
+	return Vector3((lane - (LANE_COUNT - 1) * 0.5) * LANE_SPACING, 0, 0)
+
+
+func on_mat(pos: Vector3, lane: int) -> bool:
+	var offset := pos - lane_position(lane)
+	return absf(offset.x) <= 1.4 and absf(offset.z) <= 1.1
+
+
+func select_lane(lane: int) -> void:
+	for i in range(LANE_COUNT):
+		_markers[i].visible = lane == i
+	targets.assign(_banks[maxi(0, lane)])
+
+
+func set_lane_hits(lane: int, hits: int) -> void:
+	if lane < 0 or lane >= LANE_COUNT:
+		return
+	for t: BiathlonTarget in _banks[lane]:
+		if hits & (1 << t.target_index):
+			if not t.is_hit:
+				t.register_hit()
+		elif t.is_hit:
+			t.reset_target()
 
 
 func update_wind(delta: float, wind: Vector3) -> void:
 	_time += delta
 	var speed := wind.length()
-	var dir_x := clampf(wind.x / 6.0, -1.0, 1.0)
+	var spread := clampf(wind.x / 4.0, -1.0, 1.0)
 	for i in range(wind_flags.size()):
 		var flag := wind_flags[i]
 		var flutter := sin(_time * (3.0 + speed * 1.4) + float(i) * 1.3) * (0.06 + speed * 0.015)
-		flag.rotation.y = lerpf(flag.rotation.y, dir_x * 0.75 + flutter, minf(delta * 5.0, 1.0))
-		flag.rotation.z = lerpf(flag.rotation.z, -dir_x * 0.12 + flutter * 0.4, minf(delta * 5.0, 1.0))
+		# Rotate around the pole, so gusts lift the free edge and the
+		# pennant points left for a negative crosswind.
+		flag.rotation.z = -PI*.5 + asin(spread)*.92 + flutter
+		flag.rotation.y = flutter*2
+		flag.position = _pivots[i] + flag.basis.x*.425
 
 
 func reset_targets(stance_standing: bool) -> void:
@@ -46,205 +118,171 @@ func get_hits_count() -> int:
 	return hits
 
 
+func _mesh(shape: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = shape
+	node.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	node.material_override = mat
+	add_child(node)
+	return node
+
+
+func _box(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
+	var shape := BoxMesh.new()
+	shape.size = size
+	return _mesh(shape, pos, color)
+
+
+func _label(words: String, pos: Vector3, size: float) -> Label3D:
+	var label := Label3D.new()
+	label.text = words
+	label.font_size = 64
+	label.pixel_size = size / label.font_size
+	label.position = pos
+	add_child(label)
+	return label
+
+
 func _build_ground_and_track() -> void:
-	# Main snow ground plane with collision (layer 1)
-	var ground_body := StaticBody3D.new()
-	ground_body.collision_layer = 1
-	ground_body.collision_mask = 0
-	var ground_col := CollisionShape3D.new()
-	var ground_shape := BoxShape3D.new()
-	ground_shape.size = Vector3(260.0, 1.0, 260.0)
-	ground_col.shape = ground_shape
-	ground_col.position = Vector3(0.0, -0.5, 0.0)
-	ground_body.add_child(ground_col)
+	var ground := StaticBody3D.new()
+	ground.collision_layer = 1
+	ground.collision_mask = 0
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(340, 1, 340)
+	col.shape = shape
+	col.position.y = -0.5
+	ground.add_child(col)
+	add_child(ground)
+	_scenery.box(Vector3(340, 0.2, 340), Vector3(0, -0.1, 0), Color("e6f0fa"))
 
-	var snow_mesh := MeshInstance3D.new()
-	var snow_box := BoxMesh.new()
-	snow_box.size = Vector3(260.0, 0.2, 260.0)
-	snow_mesh.mesh = snow_box
-	snow_mesh.position = Vector3(0.0, -0.1, 0.0)
-	var snow_mat := StandardMaterial3D.new()
-	snow_mat.albedo_color = Color(0.90, 0.94, 0.98)
-	snow_mat.roughness = 0.85
-	snow_mesh.material_override = snow_mat
-	ground_body.add_child(snow_mesh)
-	add_child(ground_body)
-
-	# Groomed shooting mat at origin
-	var mat_mesh := MeshInstance3D.new()
-	var mat_box := BoxMesh.new()
-	mat_box.size = Vector3(2.8, 0.03, 2.2)
-	mat_mesh.mesh = mat_box
-	mat_mesh.position = Vector3(0.0, 0.015, 0.0)
-	var mat_mat := StandardMaterial3D.new()
-	mat_mat.albedo_color = Color(0.14, 0.18, 0.22)
-	mat_mat.roughness = 0.9
-	mat_mesh.material_override = mat_mat
-	add_child(mat_mesh)
-
-	# Groomed blue-tinted ski corridor lines guiding forward/loop
-	var lane_mat := StandardMaterial3D.new()
-	lane_mat.albedo_color = Color(0.76, 0.85, 0.95)
-	lane_mat.roughness = 0.8
-	for side in [-1.0, 1.0]:
-		var berm := MeshInstance3D.new()
-		var berm_box := BoxMesh.new()
-		berm_box.size = Vector3(0.45, 0.22, RANGE_DISTANCE + 8.0)
-		berm.mesh = berm_box
-		berm.position = Vector3(side * 4.2, 0.08, -RANGE_DISTANCE * 0.5)
-		berm.material_override = lane_mat
-		add_child(berm)
-
-
-func _build_target_bank() -> void:
-	var bank := Node3D.new()
-	bank.name = "TargetBank"
-	bank.position = Vector3(0.0, 1.35, -RANGE_DISTANCE)
-	add_child(bank)
-
-	# Snow backstop berm behind targets
-	var berm := MeshInstance3D.new()
-	var berm_box := BoxMesh.new()
-	berm_box.size = Vector3(14.0, 4.2, 3.0)
-	berm.mesh = berm_box
-	berm.position = Vector3(0.0, 0.65, -2.5)
-	var berm_mat := StandardMaterial3D.new()
-	berm_mat.albedo_color = Color(0.84, 0.89, 0.95)
-	berm_mat.roughness = 0.92
-	berm.material_override = berm_mat
-	bank.add_child(berm)
-
-	# Target support rail
-	var rail := MeshInstance3D.new()
-	var rail_box := BoxMesh.new()
-	rail_box.size = Vector3(float(TARGET_COUNT) * TARGET_SPACING + 0.8, 0.14, 0.18)
-	rail.mesh = rail_box
-	rail.position = Vector3(0.0, -0.45, -0.05)
-	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.22, 0.25, 0.30)
-	rail.material_override = rail_mat
-	bank.add_child(rail)
-
-	targets.clear()
-	var start_x := -0.5 * float(TARGET_COUNT - 1) * TARGET_SPACING
-	for i in range(TARGET_COUNT):
-		var target := BiathlonTarget.new()
-		target.target_index = i
-		target.position = Vector3(start_x + float(i) * TARGET_SPACING, 0.0, 0.0)
-		bank.add_child(target)
-		targets.append(target)
+	# Batch both groomed surfaces and their painted lines in a single draw.
+	var track := ImmediateMesh.new()
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	# A tiny mipmapped texture keeps the corduroy grooming sharp up close
+	# without shimmering across the trail in the distance.
+	var corduroy := Image.create_empty(32, 2, false, Image.FORMAT_RGB8)
+	for i in range(32):
+		var rib := 0.94 + 0.06 * cos(TAU * i / 32.0)
+		for y in range(2):
+			corduroy.set_pixel(i, y, Color(rib, rib, rib))
+	corduroy.generate_mipmaps()
+	material.albedo_texture = ImageTexture.create_from_image(corduroy)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	track.surface_begin(Mesh.PRIMITIVE_TRIANGLES, material)
+	for penalty in [false, true]:
+		var color := ORANGE if penalty else BLUE
+		var length := PENALTY_DISTANCE if penalty else LAP_DISTANCE
+		var h := 0.012 if penalty else 0.006
+		for i in range(int(length)):
+			var d := float(i)
+			_strip(track, penalty, d, d + 1, -5, 5, h, Color("d0e3f5"))
+			for side in [-1, 1]:
+				_shoulder(track,penalty,d,side,h)
+				_strip(track, penalty, d, d + 1, side * 4.75, side * 5.0, h + 0.014, color)
+				_strip(track, penalty, d, d + 1, side * 1.7, side * 1.77, h + 0.014, ICE)
+				_strip(track, penalty, d, d + 1, side * 1.95, side * 2.02, h + 0.014, ICE)
+			# Stagger painted arrows where the two loops share an approach.
+			var spacing_offset := 0 if penalty else 2
+			if i % 5 == spacing_offset and d > 3 and d < length - 3:
+				var p := track_position(d, 0, penalty) + Vector3.UP * (h + 0.025)
+				var f := track_direction(d, penalty)
+				track.surface_set_color(color.srgb_to_linear())
+				track.surface_set_normal(Vector3.UP)
+				track.surface_set_uv(Vector2.ZERO)
+				for offset in [-0.48, 0.48]:
+					track.surface_add_vertex(p + f * 0.65)
+					track.surface_add_vertex(p + f.cross(Vector3.UP) * offset - f * 0.45)
+					track.surface_add_vertex(p - f * 0.15)
+		for i in range(1, 5):
+			var progress := length * i / 5.0
+			var pos := track_position(progress, 5.85 if penalty else -5.85, penalty)
+			var yaw := Vector3.BACK.signed_angle_to(-track_direction(progress, penalty), Vector3.UP)
+			_scenery.box(Vector3(0.10, 1.45, 0.1), pos + Vector3.UP * 0.725, NAVY)
+			_scenery.box(Vector3(1.7, 0.68, 0.10), pos + Vector3.UP * 1.42, color, Basis(Vector3.UP, yaw))
+			var face := pos + Vector3.UP * 1.42 - track_direction(progress, penalty) * 0.06
+			_label("%d m" % progress, face, 0.42).rotation.y = yaw
+	track.surface_end()
+	var trail := MeshInstance3D.new()
+	trail.mesh = track
+	add_child(trail)
 
 
-func _build_wind_flags() -> void:
-	var pole_mat := StandardMaterial3D.new()
-	pole_mat.albedo_color = Color(0.28, 0.30, 0.34)
-	var flag_mat := StandardMaterial3D.new()
-	flag_mat.albedo_color = Color(0.92, 0.22, 0.16)
-	flag_mat.roughness = 0.7
+func _shoulder(surface: ImmediateMesh, penalty: bool, d: float, side: int, h: float) -> void:
+	var a := track_position(d,5*side,penalty) + Vector3.UP*h
+	var b := track_position(d+1,5*side,penalty) + Vector3.UP*h
+	var c := track_position(d+1,(7 if penalty else 14)*side,penalty)
+	var e := track_position(d,(7 if penalty else 14)*side,penalty)
+	c.y = -.03
+	e.y = -.03
+	# Extend the berm to the valley floor. Its top edge is shared with the track.
+	surface.surface_set_normal((e-a).cross(b-a).normalized()*side)
+	surface.surface_set_color(Color("e6f0fa").srgb_to_linear())
+	surface.surface_set_uv(Vector2.ZERO)
+	for vertex in [a,b,c,a,c,e]:
+		surface.surface_add_vertex(vertex)
 
-	for z_pos in [-16.0, -32.0, -45.0]:
-		for side in [-3.4, 3.4]:
-			var pole := MeshInstance3D.new()
-			var pole_mesh := CylinderMesh.new()
-			pole_mesh.top_radius = 0.03
-			pole_mesh.bottom_radius = 0.04
-			pole_mesh.height = 2.6
-			pole.mesh = pole_mesh
-			pole.position = Vector3(side, 1.3, z_pos)
-			pole.material_override = pole_mat
-			add_child(pole)
 
-			var flag := MeshInstance3D.new()
-			var flag_mesh := BoxMesh.new()
-			flag_mesh.size = Vector3(0.85, 0.26, 0.02)
-			flag.mesh = flag_mesh
-			flag.position = Vector3(side + (0.42 if side < 0.0 else -0.42), 2.45, z_pos)
-			flag.material_override = flag_mat
-			add_child(flag)
+func _strip(surface: ImmediateMesh, penalty: bool, a: float, b: float, left: float, right: float, height: float, color: Color) -> void:
+	var p := track_position(a, left, penalty)
+	var q := track_position(a, right, penalty)
+	var r := track_position(b, right, penalty)
+	var s := track_position(b, left, penalty)
+	surface.surface_set_normal((q-p).cross(s-p).normalized())
+	surface.surface_set_color(color.srgb_to_linear())
+	for point: Vector3 in [p, r, q, p, s, r]:
+		var lateral := left if point == p or point == s else right
+		surface.surface_set_uv(Vector2(lateral * 12.0, 0))
+		surface.surface_add_vertex(point + Vector3.UP * height)
+
+
+func _build_range() -> void:
+	var width := LANE_COUNT * LANE_SPACING
+	_scenery.box(Vector3(width + 4, 4.2, 3), Vector3(0, 2, -RANGE_DISTANCE - 2.5), Color("d6e3f2"))
+	for lane in range(LANE_COUNT):
+		var mat := lane_position(lane)
+		_scenery.box(Vector3(2.8, 0.04, 2.2), mat + Vector3.UP * 0.04, NAVY)
+		_scenery.box(Vector3(3.1, 0.03, 2.5), mat + Vector3.UP * 0.015, BLUE)
+		var marker := _box(Vector3(3.32, 0.01, 2.72), mat + Vector3.UP * 0.034, MINT)
+		_markers.append(marker)
+		var number := "%02d" % (lane + 1)
+		# A raised sign stays legible when another racer is standing on the mat.
+		var sign := mat + Vector3(2.36, 0.83, -0.75)
+		_scenery.box(Vector3(0.09, 0.83, 0.09), sign - Vector3.UP * 0.415, NAVY)
+		_scenery.box(Vector3(0.95, 0.68, 0.07), sign, NAVY)
+		_label(number, sign + Vector3.BACK * 0.045, 0.56)
+		var frame := _box(Vector3(1.09, 0.82, 0.04), sign, MINT)
+		frame.reparent(marker)
+		_label(number, mat + Vector3(0, 0.07, 0.45), 0.76).rotation.x = -PI / 2
+		var board := mat + Vector3(0, 1.35, -RANGE_DISTANCE)
+		_scenery.box(Vector3(4.8, 0.14, 0.18), board + Vector3(0, -0.45, -0.05), NAVY)
+		_scenery.box(Vector3(1.75, 1.16, 0.15), board + Vector3(0, 1.33, 0), BLUE)
+		_label(number, board + Vector3(0, 1.33, 0.09), 1.04)
+		var bank: Array[BiathlonTarget] = []
+		for i in range(TARGET_COUNT):
+			var target := BiathlonTarget.new()
+			target.target_index = i
+			target.position = board + Vector3.RIGHT * (i - 2) * TARGET_SPACING
+			add_child(target)
+			bank.append(target)
+		_banks.append(bank)
+	for i in range(LANE_COUNT + 1):
+		var x := i * LANE_SPACING - width * 0.5
+		for z in [-16, -32, -45]:
+			_scenery.box(Vector3(0.05, 2.6, 0.05), Vector3(x, 1.3, z), NAVY)
+			var flag := _box(Vector3(0.85, 0.26, 0.02), Vector3(x + 0.42, 2.45, z), ORANGE)
 			wind_flags.append(flag)
-			_flag_base_pos.append(flag.position)
+			_pivots.append(Vector3(x,2.45,z))
 
 
 func _build_arch() -> void:
-	var arch_mat := StandardMaterial3D.new()
-	arch_mat.albedo_color = Color(0.10, 0.32, 0.62)
-	arch_mat.roughness = 0.45
-
-	for side in [-4.5, 4.5]:
-		var post := MeshInstance3D.new()
-		var post_mesh := BoxMesh.new()
-		post_mesh.size = Vector3(0.45, 4.6, 0.45)
-		post.mesh = post_mesh
-		post.position = Vector3(side, 2.3, -6.5)
-		post.material_override = arch_mat
-		add_child(post)
-
-	var banner := MeshInstance3D.new()
-	var banner_mesh := BoxMesh.new()
-	banner_mesh.size = Vector3(9.6, 0.85, 0.35)
-	banner.mesh = banner_mesh
-	banner.position = Vector3(0.0, 4.35, -6.5)
-	banner.material_override = arch_mat
-	add_child(banner)
-
-	var banner_label := Label3D.new()
-	banner_label.text = "BIATHLON VR  —  50M RANGE"
-	banner_label.font_size = 48
-	banner_label.pixel_size = 0.0085
-	banner_label.modulate = Color(0.96, 0.98, 1.0)
-	banner_label.position = Vector3(0.0, 4.35, -6.28)
-	add_child(banner_label)
-
-
-func _build_alpine_scenery() -> void:
-	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.30, 0.20, 0.12)
-	var pine_mat := StandardMaterial3D.new()
-	pine_mat.albedo_color = Color(0.10, 0.28, 0.17)
-	var mtn_mat := StandardMaterial3D.new()
-	mtn_mat.albedo_color = Color(0.68, 0.76, 0.86)
-	mtn_mat.roughness = 0.95
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 202612
-	for _i in range(36):
-		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var x := side * rng.randf_range(9.5, 48.0)
-		var z := rng.randf_range(-88.0, 28.0)
-		var h := rng.randf_range(5.5, 11.0)
-
-		var trunk := MeshInstance3D.new()
-		var t_mesh := CylinderMesh.new()
-		t_mesh.top_radius = 0.14
-		t_mesh.bottom_radius = 0.22
-		t_mesh.height = h * 0.35
-		trunk.mesh = t_mesh
-		trunk.position = Vector3(x, h * 0.175, z)
-		trunk.material_override = trunk_mat
-		add_child(trunk)
-
-		var foliage := MeshInstance3D.new()
-		var f_mesh := CylinderMesh.new()
-		f_mesh.top_radius = 0.08
-		f_mesh.bottom_radius = h * 0.24
-		f_mesh.height = h * 0.78
-		foliage.mesh = f_mesh
-		foliage.position = Vector3(x, h * 0.58, z)
-		foliage.material_override = pine_mat
-		add_child(foliage)
-
-	# Distant alpine peaks framing the range
-	for i in range(9):
-		var angle := lerpf(-1.05, 1.05, float(i) / 8.0)
-		var dist := rng.randf_range(92.0, 128.0)
-		var peak_h := rng.randf_range(26.0, 52.0)
-		var peak := MeshInstance3D.new()
-		var p_mesh := CylinderMesh.new()
-		p_mesh.top_radius = 0.4
-		p_mesh.bottom_radius = peak_h * 0.75
-		p_mesh.height = peak_h
-		p_mesh.radial_segments = 6
-		peak.mesh = p_mesh
-		peak.position = Vector3(sin(angle) * dist, peak_h * 0.45, -cos(angle) * dist)
-		peak.material_override = mtn_mat
-		add_child(peak)
+	for side in [-1, 1]:
+		_scenery.box(Vector3(0.45, 4.6, 0.45), START + Vector3(0, 2.3, side * 5.4), NAVY)
+	_scenery.box(Vector3(0.4, 1.0, 11.25), START + Vector3.UP * 4.35, BLUE)
+	_scenery.box(Vector3(0.4, 0.12, 11.25), START + Vector3.UP * 3.8, ORANGE)
+	_scenery.box(Vector3(0.28, 0.02, 10), START + Vector3.UP * 0.036, NAVY)
+	_label("RANGE  ←    |    LAP  250 m", START + Vector3(-0.21, 4.35, 0), 0.62).rotation.y = -PI / 2
+	_label("BIATHLON    /    STADIUM", START + Vector3(0.21, 4.35, 0), 0.62).rotation.y = PI / 2

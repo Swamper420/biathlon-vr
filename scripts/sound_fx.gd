@@ -7,9 +7,12 @@ const SAMPLE_RATE := 22050
 var _streams: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
 var _next_idx: int = 0
+var _glide := AudioStreamPlayer.new()
 
 
 func _ready() -> void:
+	add_child(_glide)
+	_glide.stream = _make_glide()
 	for i in range(8):
 		var player := AudioStreamPlayer.new()
 		player.volume_db = -3.0
@@ -176,3 +179,38 @@ func _make_double_tone(f1: float, f2: float, dur: float) -> AudioStreamWAV:
 		var env := minf(local_t * 60.0, 1.0) * exp(-local_t * 6.0)
 		samples[i] = (sin(TAU * freq * t) * 0.7 + sin(TAU * freq * 1.5 * t) * 0.25) * env * 0.55
 	return _make_wav(samples)
+
+
+func _make_glide() -> AudioStreamWAV:
+	# Two filtered bands capture soft powder and a brighter edge scraping ice.
+	var count := SAMPLE_RATE*2
+	var data := PackedFloat32Array()
+	data.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 781
+	var low := 0.0
+	var high := 0.0
+	var drift := 0.0
+	for i in count:
+		var noise := rng.randf_range(-1,1)
+		low = lerpf(low,noise,.045)
+		high = lerpf(high,noise,.45)
+		drift = lerpf(drift,noise,.002)
+		var fade := smoothstep(0,200,minf(i,count-i))
+		data[i] = (low*1.6 + (high-low)*.24)*(.72+drift*4)*fade
+	var stream := _make_wav(data)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = count
+	return stream
+
+
+func glide(speed: float, edging: float, draft: bool) -> void:
+	if speed < .25:
+		if _glide.playing:
+			_glide.stop()
+		return
+	var ratio := clampf(speed/11.5,0,1)
+	_glide.volume_db = linear_to_db(.32*ratio*(1.0+.45*edging)) - (3 if draft else 0)
+	_glide.pitch_scale = .68 + ratio*.5 + edging*.32
+	if not _glide.playing:
+		_glide.play()

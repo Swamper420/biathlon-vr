@@ -65,9 +65,11 @@ jobs:
         run: |
           ~/.cache/godot-ci/godot --headless --import --quit
 
-      - name: Run headless smoke test
+      - name: Run headless game tests
         run: |
-          ~/.cache/godot-ci/godot --headless --script res://tests/smoke_test.gd
+          for suite in smoke course ski_motion breath rifle race training; do
+            ~/.cache/godot-ci/godot --headless --xr-mode off --script "res://tests/${suite}_test.gd"
+          done
 
       - name: Export ${{ matrix.preset }}
         run: |

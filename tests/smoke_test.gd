@@ -52,7 +52,7 @@ func _run() -> void:
 	game._set_state(BiathlonGame.GameState.SHOOTING)
 	await process_frame
 	_assert(game.state == BiathlonGame.GameState.SHOOTING, "Transitions to SHOOTING state")
-	_assert(game._rifle.ammo_in_mag == 5, "Magazine reloads to 5 rounds at range")
+	_assert(game._rifle.ammo_in_mag == 0, "Rifle starts unloaded at range")
 
 	var t0: BiathlonTarget = game._course.targets[0]
 	var hit_ok := t0.register_hit()
@@ -69,6 +69,7 @@ func _run() -> void:
 	await process_frame
 	_assert(game.state == BiathlonGame.GameState.MENU, "Returns cleanly to MENU")
 
+	await create_timer(.3).timeout
 	if _failures.is_empty():
 		print("ALL SMOKE TESTS PASSED")
 		quit(0)
