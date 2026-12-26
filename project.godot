@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Biathlon VR"
-config/version="0.1.1"
+config/version="0.1.2"
 config/description="Cross-platform Godot 4.8 OpenXR Biathlon VR game for Windows PCVR (x86_64) and Valve Steam Frame (Linux ARM64)."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
@@ -39,16 +39,11 @@ textures/vram_compression/import_s3tc_bptc=true
 anti_aliasing/quality/msaa_3d=2
 lights_and_shadows/directional_shadow/size=2048
 vrs/mode=0
-vrs/mode.steam_frame=2
 
 [xr]
 
 openxr/enabled=true
 openxr/startup_alert=false
-openxr/reference_space=2
-openxr/foveation_level=3
-openxr/foveation_dynamic=true
-openxr/foveation_with_subsampled_images=false
-openxr/foveation_with_subsampled_images.steam_frame=true
-openxr/extensions/eye_gaze_interaction=true
-openxr/extensions/hand_tracking=true
+openxr/foveation_level=0
+openxr/foveation_dynamic=false
+shaders/enabled=true

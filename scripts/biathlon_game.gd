@@ -45,7 +45,7 @@ var _projectiles := Node3D.new()
 
 var xr_interface: OpenXRInterface
 var is_vr_active: bool = false
-var foveation_level: int = 3
+var foveation_level: int = 0
 
 var state: GameState = GameState.MENU
 var selected_mode: String = "sprint"  # "sprint" or "individual"
@@ -117,10 +117,13 @@ func _ready() -> void:
 
 func _init_openxr() -> void:
 	xr_interface = XRServer.find_interface("OpenXR") as OpenXRInterface
+	if xr_interface and not xr_interface.is_initialized():
+		xr_interface.initialize()
 	if xr_interface and xr_interface.is_initialized():
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		get_viewport().use_xr = true
-		if xr_interface.is_foveation_supported():
+		if xr_interface.is_foveation_supported() and foveation_level > 0:
 			get_viewport().vrs_mode = Viewport.VRS_XR
 		is_vr_active = true
 		_apply_foveation_level(foveation_level)
@@ -140,8 +143,9 @@ func _init_openxr() -> void:
 func _apply_foveation_level(level: int) -> void:
 	foveation_level = posmod(level, 4)
 	if xr_interface and is_vr_active and xr_interface.is_foveation_supported():
+		get_viewport().vrs_mode = Viewport.VRS_XR if foveation_level > 0 else Viewport.VRS_DISABLED
 		xr_interface.set_foveation_level(foveation_level)
-		xr_interface.set_foveation_dynamic(true)
+		xr_interface.set_foveation_dynamic(foveation_level > 0)
 
 
 func cycle_foveation() -> int:
