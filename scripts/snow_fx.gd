@@ -2,13 +2,17 @@ extends Node3D
 ## Ski spray, pole plants and tracks in the snow for every racer. Two pooled
 ## draws in world space. The GPU ages each instance, so only new ones cost time.
 const FLAKES := 640
+const FLAKES_PERF := 256
 const TRACKS := 3000
+const TRACKS_PERF := 900
 const REACH := 48.0
+const REACH_PERF := 30.0
 const GROOVE := .05
 
 var _powder: MultiMesh
 var _grooves: MultiMesh
 var _powder_node: MultiMeshInstance3D
+var _groove_node: MultiMeshInstance3D
 var _powder_material: ShaderMaterial
 var _groove_material: ShaderMaterial
 var _clock := 0.0
@@ -16,6 +20,8 @@ var _flake := 0
 var _flakes := 0
 var _track := 0
 var _tracks := 0
+var _max_flakes := FLAKES
+var _max_tracks := TRACKS
 var _last_birth := -9.0
 var _strokes := 0.0
 var _dice := RandomNumberGenerator.new()
@@ -47,7 +53,8 @@ func _ready() -> void:
 	_groove_material.shader = preload("res://scripts/snow_track.gdshader")
 	_groove_material.render_priority = -2
 	plane.material = _groove_material
-	_grooves = _pool(plane, TRACKS).multimesh
+	_groove_node = _pool(plane, TRACKS)
+	_grooves = _groove_node.multimesh
 	clear()
 
 
@@ -74,7 +81,9 @@ func clear() -> void:
 	_last_birth = -9
 	_strokes = 0
 	_powder.visible_instance_count = 0
+	_powder_node.visible = false
 	_grooves.visible_instance_count = 0
+	_groove_node.visible = false
 
 
 ## racers: id -> snapshot dictionary, views: id -> racer_view.gd
@@ -82,7 +91,19 @@ func tick(delta: float, _racers: Dictionary, views: Dictionary, local_id: int, _
 	_clock += delta
 	var camera := get_viewport().get_camera_3d()
 	var eye := camera.global_position if camera else Vector3.ZERO
-	var rich := 1.0 if GameSettings.value("quality") > 0 else .45
+	var high := GameSettings.value("quality") > 0
+	var rich := 1.0 if high else .4
+	var reach_sq := (REACH * REACH) if high else (REACH_PERF * REACH_PERF)
+	_max_flakes = FLAKES if high else FLAKES_PERF
+	_max_tracks = TRACKS if high else TRACKS_PERF
+	if _flakes > _max_flakes:
+		_flakes = _max_flakes
+		_flake = _flake % _max_flakes
+		_powder.visible_instance_count = _flakes
+	if _tracks > _max_tracks:
+		_tracks = _max_tracks
+		_track = _track % _max_tracks
+		_grooves.visible_instance_count = _tracks
 	for id: int in views:
 		var view: Node3D = views[id]
 		if not view.visible:
@@ -95,7 +116,7 @@ func tick(delta: float, _racers: Dictionary, views: Dictionary, local_id: int, _
 			view.stroke()
 			_poke_local(view, eye, _strokes)
 			_strokes = 0
-		var close: bool = view.body.position.distance_squared_to(eye) < REACH * REACH
+		var close: bool = view.body.position.distance_squared_to(eye) < reach_sq
 		for i in 2:
 			_cut(view, mark, i, close)
 			if close and view.speed > 1.6:
@@ -104,12 +125,14 @@ func tick(delta: float, _racers: Dictionary, views: Dictionary, local_id: int, _
 			mark.plants = view.plants
 			if close:
 				for i in 2:
-					_puff(view.plant_spots[i], minf(1, .35 + view.speed * .08), 3)
-	_powder_node.visible = _clock < _last_birth + 1.1
+					_puff(view.plant_spots[i], minf(1, .35 + view.speed * .08), 3 if high else 2)
+	_powder_node.visible = _flakes > 0 and _clock < _last_birth + 1.1
 	if _powder_node.visible:
 		_powder_material.set_shader_parameter("clock", _clock)
 		_powder_material.set_shader_parameter("head", eye)
-	_groove_material.set_shader_parameter("clock", _clock)
+	_groove_node.visible = _tracks > 0
+	if _groove_node.visible:
+		_groove_material.set_shader_parameter("clock", _clock)
 
 
 ## The local skier completed a poling stroke.
@@ -161,8 +184,8 @@ func _spray(view: Node3D, mark: Mark, i: int, delta: float, rich: float, local: 
 
 func _emit(at: Vector3, velocity: Vector3, life: float, size: float, opacity: float, fall: float) -> void:
 	_powder.set_instance_transform(_flake, Transform3D(velocity, Vector3(_clock, life, size), Vector3(fall, _dice.randf(), opacity), at))
-	_flake = (_flake + 1) % FLAKES
-	if _flakes < FLAKES:
+	_flake = (_flake + 1) % _max_flakes
+	if _flakes < _max_flakes:
 		_flakes += 1
 		_powder.visible_instance_count = _flakes
 	_last_birth = _clock
@@ -194,7 +217,7 @@ func _cut(view: Node3D, mark: Mark, i: int, close: bool) -> void:
 	var before := mark.press[i]
 	mark.press[i] = 1.0 * sqrt(view.ski_load[i]) if down else 0.0
 	_grooves.set_instance_transform(_track, Transform3D(across, Vector3(_clock, before, mark.press[i]), run, (from + here) * .5))
-	_track = (_track + 1) % TRACKS
-	if _tracks < TRACKS:
+	_track = (_track + 1) % _max_tracks
+	if _tracks < _max_tracks:
 		_tracks += 1
 		_grooves.visible_instance_count = _tracks
