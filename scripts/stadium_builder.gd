@@ -62,6 +62,67 @@ func beam(a: Vector3, b: Vector3, thickness: float, color: Color) -> void:
 		_face([a + p, a + q, b + q, a + p, b + q, b + p], side[0].normalized(), linear)
 
 
+## Smooth-normal tapered cylinder between two points (poles, steel columns, rails).
+func cylinder(a: Vector3, b: Vector3, r_a: float, r_b: float, color: Color, sides := 6) -> void:
+	var axis := (b - a).normalized()
+	var u := axis.cross(Vector3.UP if absf(axis.y) < .9 else Vector3.RIGHT).normalized()
+	var v := axis.cross(u)
+	var linear := color.srgb_to_linear()
+	for i in sides:
+		var a0 := TAU * i / sides
+		var a1 := TAU * (i + 1) / sides
+		var n0 := (u * cos(a0) + v * sin(a0)).normalized()
+		var n1 := (u * cos(a1) + v * sin(a1)).normalized()
+		var p0 := a + n0 * r_a
+		var p1 := a + n1 * r_a
+		var q0 := b + n0 * r_b
+		var q1 := b + n1 * r_b
+		_points.append_array([p0, p1, q1, p0, q1, q0])
+		_normals.append_array([n0, n1, n1, n0, n1, n0])
+		for _k in 6:
+			_colors.append(linear)
+			_glows.append(glow)
+
+
+## Box with chamfered vertical corners and top lip so focal architecture catches light cleanly.
+func beveled_box(size: Vector3, pos: Vector3, color: Color, rotation := Basis.IDENTITY, bevel := 0.08) -> void:
+	var b := minf(bevel, minf(size.x, minf(size.y, size.z)) * 0.25)
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var linear := color.srgb_to_linear()
+	var pts: Array[Vector2] = [
+		Vector2(hx, hz - b), Vector2(hx - b, hz), Vector2(-hx + b, hz), Vector2(-hx, hz - b),
+		Vector2(-hx, -hz + b), Vector2(-hx + b, -hz), Vector2(hx - b, -hz), Vector2(hx, -hz + b),
+	]
+	var bot: Array[Vector3] = []
+	var top: Array[Vector3] = []
+	for p in pts:
+		bot.append(pos + rotation * Vector3(p.x, -hy, p.y))
+		top.append(pos + rotation * Vector3(p.x, hy, p.y))
+	for i in 8:
+		var j := (i + 1) % 8
+		var edge_n := (bot[j] - bot[i]).cross(top[i] - bot[i]).normalized()
+		_face([bot[i], top[j], bot[j], bot[i], top[i], top[j]], edge_n, linear)
+	var up := rotation.y
+	for i in range(1, 7):
+		_face([top[0], top[i], top[i + 1]], up, linear)
+		_face([bot[0], bot[i + 1], bot[i]], -up, linear)
+
+
+## Sculpted parabolic Nordic arch rib spanning along local X, rising along +Y.
+func arch(center: Vector3, span: float, height: float, thickness: float, color: Color, rotation := Basis.IDENTITY, segments := 10) -> void:
+	var prev := Vector3.ZERO
+	for i in segments + 1:
+		var t := float(i) / segments
+		var x := (t - 0.5) * span
+		var y := height * (1.0 - pow(2.0 * t - 1.0, 2.0))
+		var cur := center + rotation * Vector3(x, y, 0.0)
+		if i > 0:
+			cylinder(prev, cur, thickness * 0.5, thickness * 0.5, color, 6)
+		prev = cur
+
+
 ## Box truss with zigzag bracing on all four faces.
 func truss(a: Vector3, b: Vector3, width: float, bays: int, color: Color, thickness := .055) -> void:
 	var axis := (b - a).normalized()
