@@ -104,7 +104,7 @@ func offset(id: int) -> float:
 
 ## Snapshots come from other machines. Reject anything a racer could not do.
 func _valid(s: Dictionary) -> bool:
-	return _near(s.get("pos"),200) and _near(s.get("poles"),200) \
+	if not (_near(s.get("pos"),200) and _near(s.get("poles"),200) \
 		and s.get("gun") is Transform3D and s.gun.is_finite() and s.gun.origin.length() < 200 and absf(s.gun.basis.determinant()-1) < .05 \
 		and s.get("yaw") is float and is_finite(s.yaw) and s.get("hits") is int and s.hits >= 0 and s.hits < 32 \
 		and s.get("progress") is float and s.progress >= 0 and s.progress <= _laps*1000 \
@@ -113,7 +113,37 @@ func _valid(s: Dictionary) -> bool:
 		and s.get("sights") is Vector2i and absi(s.sights.x) <= 20 and absi(s.sights.y) <= 20 \
 		and s.get("down") is bool and s.get("drawn") is bool and s.get("ski") is bool and s.get("prone") is bool and s.get("fallen") is bool \
 		and (not s.has("carry") or (s.carry is int and s.get("loot") is Transform3D and s.loot.is_finite()
-			and absf(s.loot.basis.determinant()-1) < .05 and s.loot.origin.distance_to(s.pos) < 4))
+			and absf(s.loot.basis.determinant()-1) < .05 and s.loot.origin.distance_to(s.pos) < 4))):
+		return false
+	for key: String in ["lhand", "rhand"]:
+		if s.has(key):
+			var h: Variant = s[key]
+			if not (h is Transform3D and h.is_finite() and h.origin.length() < 4.0 and absf(h.basis.determinant() - 1.0) < .15):
+				return false
+	if s.has("head") and not (s.head is Vector3 and s.head.is_finite() and s.head.length() < 10.0):
+		return false
+	if s.has("head_h") and not (_num(s.head_h, 0.0, 3.0)):
+		return false
+	if s.has("fall_t") and not (_num(s.fall_t, 0.0, 15.0)):
+		return false
+	if s.has("fall_dir") and not (_num(s.fall_dir, -2.0, 2.0)):
+		return false
+	if s.has("tech") and not ((s.tech is int and s.tech >= 0 and s.tech <= 16) or (s.tech is String and (s.tech as String).length() <= 24)):
+		return false
+	if s.has("item") and not (s.item is int and s.item >= 0 and s.item <= 16):
+		return false
+	if s.has("carve") and not (_num(s.carve, -2.0, 2.0)):
+		return false
+	if s.has("tuck") and not (_num(s.tuck, 0.0, 1.5)):
+		return false
+	return true
+
+
+func _num(value: Variant, low: float, high: float) -> bool:
+	if not (value is float or value is int):
+		return false
+	var f := float(value)
+	return is_finite(f) and f >= low and f <= high
 
 
 func _near(point: Variant, limit: float) -> bool:
