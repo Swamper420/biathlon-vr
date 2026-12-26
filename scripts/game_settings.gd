@@ -23,8 +23,21 @@ static var values := {}
 static var _persistent := false
 
 
+static func is_standalone_platform() -> bool:
+	if OS.get_name() == "Android":
+		return true
+	var arch := Engine.get_architecture_name().to_lower()
+	return arch.begins_with("arm") or arch.begins_with("aarch")
+
+
+static func _default_value(key: String) -> int:
+	if key == "quality" and is_standalone_platform():
+		return 0
+	return OPTIONS[key][2]
+
+
 static func value(key: String) -> int:
-	return values.get(key, OPTIONS[key][2])
+	return values.get(key, _default_value(key))
 
 
 static func ratio(key: String) -> float:
@@ -59,7 +72,7 @@ static func load_file() -> void:
 	if file.load(PATH) != OK:
 		return
 	for key: String in OPTIONS:
-		var stored: Variant = file.get_value("settings", key, OPTIONS[key][2])
+		var stored: Variant = file.get_value("settings", key, _default_value(key))
 		if stored is int:
 			values[key] = clampi(stored, 0, OPTIONS[key][1].size() - 1)
 	var tall: Variant = file.get_value("settings", "height", 0)
