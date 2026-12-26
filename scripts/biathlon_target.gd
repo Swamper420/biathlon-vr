@@ -8,6 +8,9 @@ signal hit_registered(target_index: int)
 @export var disk_radius: float = 0.22
 
 const OPEN_ANGLE := -PI * 0.58
+## The paddle slams shut in the first part, then rattles against its stop.
+const FLIP_TIME := 0.36
+const SLAM := 0.36
 var is_hit := false
 var _slot := -1
 var _disks: MultiMesh
@@ -55,15 +58,16 @@ func _build_bank() -> void:
 		if child is BiathlonTarget and child._slot < 0:
 			targets.append(child)
 	var face := BoxMesh.new()
-	face.size = Vector3(0.82, 0.76, 0.04)
-	var boards := _batch(face, targets.size(), Color("faffff"))
+	face.size = Vector3(0.815, 0.76, 0.04)
+	# A shade darker than the paddles, so a closed target still reads up close.
+	var boards := _batch(face, targets.size(), Color("dde8f1"))
 	var circle := CylinderMesh.new()
-	circle.radial_segments = 16
+	circle.radial_segments = 22
 	circle.rings = 0
 	circle.top_radius = 1
 	circle.bottom_radius = 1
 	circle.height = 0.08
-	var disks := _batch(circle, targets.size(), Color("050815"))
+	var disks := _batch(circle, targets.size(), Color("02040a"))
 	var covers := _batch(circle, targets.size(), Color.WHITE)
 	for i in targets.size():
 		var target := targets[i]
@@ -101,16 +105,32 @@ func register_hit() -> bool:
 		return false
 	is_hit = true
 	if _slot >= 0:
-		_flip = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_flip.tween_method(_set_cover, OPEN_ANGLE, 0.0, 0.21)
+		_animate(_slam, FLIP_TIME)
 	hit_registered.emit(target_index)
 	return true
 
 
 func reset_target() -> void:
+	if _slot >= 0 and is_hit:
+		_animate(_drop, 0.3)
 	is_hit = false
+
+
+func _animate(step: Callable, duration: float) -> void:
 	if _flip:
 		_flip.kill()
-		_flip = null
-	if _slot >= 0:
-		_set_cover(OPEN_ANGLE)
+	_flip = create_tween()
+	_flip.tween_method(step, 0.0, 1.0, duration)
+
+
+func _slam(t: float) -> void:
+	if t < SLAM:
+		_set_cover(OPEN_ANGLE * (1.0 - pow(t / SLAM, 1.15)))
+		return
+	# Swing slightly past upright, spring back, settle.
+	var rest := (t - SLAM) / (1.0 - SLAM)
+	_set_cover(sin(rest * TAU * 1.5) * 0.2 * pow(1.0 - rest, 2.0))
+
+
+func _drop(t: float) -> void:
+	_set_cover(OPEN_ANGLE * t * t)

@@ -1,13 +1,20 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+// Lit like the snow, so breath glows in the sun and stays dim at night.
+render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, specular_disabled, vertex_lighting;
 uniform sampler2D turbulence : repeat_enable, filter_linear_mipmap;
+varying float seed;
+
+void vertex() {
+	seed = fract(float(INSTANCE_ID) * 0.381);
+	NORMAL = (inverse(MODEL_MATRIX) * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+}
 
 void fragment() {
 	vec2 p = UV - 0.5;
-	vec2 drift = vec2(0., TIME * .09);
-	float n = texture(turbulence,UV*.76 + drift).r;
-	float wisp = texture(turbulence,UV*1.6 - drift).r;
-	float edge = length(p) + .19*(n-.5) + .09*(wisp-.5);
-	ALBEDO = mix(vec3(.20,.39,.62),vec3(1.,1.,1.),smoothstep(.26,.65,n*.65+wisp*.35));
-	ALPHA = COLOR.a * (1.-smoothstep(.06,.43,edge)) * (.47 + wisp*.84);
+	// Broad noise bends the outline. Both falloffs are wide, so no edge shows.
+	float wisp = texture(turbulence, UV * 0.42 + seed).r;
+	float body = 1.0 - smoothstep(0.0, 0.5, length(p) + 0.16 * (wisp - 0.5));
+	float hollow = mix(0.55, 1.0, texture(turbulence, UV * 0.7 - seed).r);
+	ALBEDO = mix(vec3(0.40, 0.56, 0.84), vec3(0.98, 0.99, 1.0), smoothstep(0.60, 0.90, hollow));
+	ALPHA = COLOR.a * body * body * hollow;
 }

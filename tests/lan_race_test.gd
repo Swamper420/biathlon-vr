@@ -44,6 +44,28 @@ func _run() -> void:
 		return guest.field.racers.size() == 6 and host.field.racers.size() == 6):
 		return
 	guest.field.contact("tackle")
+	if not host.held() or not guest.held():
+		push_error("Both players should wait for the start signal")
+		quit(1)
+		return
+	if not await _wait("Start signal",func(): return not host.held() and not guest.held()):
+		return
+	if absf(host.race_time-guest.race_time) > .15 or host.stun > 0:
+		push_error("Clocks differ by %.2f s, or a tackle landed before GO" % absf(host.race_time-guest.race_time))
+		quit(1)
+		return
+	if host.field.names[-1] != guest.field.names[-1] or guest.field.names[-1].begins_with("BOT"):
+		push_error("Bot names were not shared")
+		quit(1)
+		return
+	# A bot on the next lane starts exactly as close as the host. Send the bots
+	# up the course so the host is the only skier within reach.
+	for bot in host.field.bots.values():
+		bot.distance = 30.0
+	if not await _wait("Bots ski clear",func():
+		return guest.field.racers.keys().all(func(id): return id > 0 or guest.field.racers[id].progress > 25)):
+		return
+	guest.field.contact("tackle")
 	if not await _wait("Tackle reaches host",func(): return host.stun > 0):
 		return
 	for player in [guest,host]:

@@ -81,8 +81,8 @@ func _run() -> void:
 	rival.progress = 3.0
 	_check(game.field.place()==2 and game.field.drafting(game._feet(),Vector3.RIGHT,false),"Moving behind rival qualifies for draft")
 	_check(not game.field.drafting(game._feet(),Vector3.RIGHT,true),"Cannot draft across routes")
-	var crest := game._course.track_position(125).y
-	_check(crest>5.9 and crest<6.1 and is_zero_approx(game._course.track_position(250).y),"Course rises six metres and returns to range level")
+	var crest := game._course.track_position(210).y
+	_check(crest>7 and crest<7.4 and is_zero_approx(game._course.track_position(400).y),"Course climbs seven metres and returns to range level")
 	game.return_to_menu()
 	await create_timer(.65).timeout
 	quit(1 if failures else 0)

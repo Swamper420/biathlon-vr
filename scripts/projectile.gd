@@ -5,10 +5,15 @@ extends Node3D
 signal hit_target(target: BiathlonTarget, hit_pos: Vector3)
 signal missed(hit_pos: Vector3)
 
+const TRACE_LENGTH := 1.9
+static var _trace: QuadMesh
+
+var tracer := MeshInstance3D.new()
 var velocity: Vector3 = Vector3.ZERO
 var wind: Vector3 = Vector3.ZERO
 var gravity: float = 9.81
 var max_lifetime: float = 1.6
+var _heading := Basis.IDENTITY
 var _age: float = 0.0
 var _active: bool = true
 
@@ -18,18 +23,29 @@ func launch(start_pos: Vector3, start_velocity: Vector3, p_wind: Vector3) -> voi
 	velocity = start_velocity
 	wind = p_wind
 
-	var tracer := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.022
-	sphere.height = 0.044
-	tracer.mesh = sphere
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.90, 0.55)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.85, 0.35)
-	mat.emission_energy_multiplier = 2.6
-	tracer.material_override = mat
+	# The trace trails the bullet, so its +Z points back towards the muzzle.
+	tracer.mesh = _shared_trace()
+	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if start_velocity.cross(Vector3.UP).length_squared() > 0.0001:
+		_heading = Basis.looking_at(start_velocity)
+	_stretch(0.02)
 	add_child(tracer)
+
+
+# Grow out of the muzzle, never back towards the shooter's eye.
+func _stretch(length: float) -> void:
+	tracer.basis = _heading * Basis.from_scale(Vector3(1, 1, length))
+
+
+static func _shared_trace() -> Mesh:
+	if not _trace:
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://scripts/tracer.gdshader")
+		_trace = QuadMesh.new()
+		_trace.size = Vector2.ONE * 2
+		_trace.material = material
+		_trace.custom_aabb = AABB(Vector3.ONE * -2.5, Vector3.ONE * 5)
+	return _trace
 
 
 func _physics_process(delta: float) -> void:
@@ -73,3 +89,4 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	global_position = next_pos
+	_stretch(minf(TRACE_LENGTH, velocity.length() * _age))

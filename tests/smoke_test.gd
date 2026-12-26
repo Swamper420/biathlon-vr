@@ -40,7 +40,10 @@ func _run() -> void:
 	game.start_race("sprint")
 	await process_frame
 	_assert(game.state == BiathlonGame.GameState.SKIING, "Transitions to SKIING state")
-	_assert(game.total_laps == BiathlonGame.SPRINT_LAPS, "Sprint mode sets 2 laps")
+	_assert(game.total_laps == 3, "Sprint mode sets 3 laps")
+	game.simulate_ski_push(1.0)
+	_assert(game.held() and game.ski_velocity == 0.0 and game.race_time == 0.0, "Countdown holds the skier and the clock")
+	game.countdown = 0
 
 	# Simulate ski poling push raising heart rate and velocity
 	var prev_hr := game.heart_rate_bpm

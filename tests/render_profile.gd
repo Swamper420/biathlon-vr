@@ -88,8 +88,9 @@ func _moving_lap() -> void:
 		bot.speed = 9.8
 	var times := PackedFloat64Array()
 	var start := Time.get_ticks_usec()
-	for frame in 1500:
-		game._camera.rotation.y = -PI/2 - TAU * game.ski_progress / game._length()
+	for frame in 2150:
+		var ahead := game._course.track_direction(game.ski_progress)
+		game._camera.rotation.y = atan2(-ahead.x,-ahead.z)
 		game.ski_velocity = 10
 		game._process(1.0/60)
 		await process_frame
@@ -97,5 +98,5 @@ func _moving_lap() -> void:
 		times.append((now-start)*.001)
 		start = now
 	times.sort()
-	print("Moving lap median %.2f ms, p95 %.2f ms, p99 %.2f ms" % [times[750], times[1425], times[1485]])
+	print("Moving lap median %.2f ms, p95 %.2f ms, p99 %.2f ms" % [times[1075], times[2042], times[2128]])
 	game.set_process(true)

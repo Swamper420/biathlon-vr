@@ -1,0 +1,57 @@
+class_name GameSettings
+extends RefCounted
+## Player preferences shared by every module. Every option is a small integer
+## so the menu can cycle it. Nothing touches the disk until load_file() is called.
+
+const PATH := "user://biathlon_settings.cfg"
+## key: [menu caption, option names, default index]
+const OPTIONS := {
+	"difficulty": ["Rivals", ["Easy", "Normal", "Hard"], 1],
+	"conditions": ["Conditions", ["Clear", "Golden hour", "Snowfall", "Night"], 0],
+	"quality": ["Graphics", ["Performance", "High"], 1],
+	"aim_assist": ["Aim assist", ["Off", "On"], 0],
+	"turning": ["Turning", ["Snap", "Smooth"], 0],
+	"vignette": ["Comfort vignette", ["Off", "On"], 0],
+	"master": ["Volume", ["0%", "25%", "50%", "75%", "100%"], 4],
+	"music": ["Music", ["0%", "25%", "50%", "75%", "100%"], 2],
+	"crowd": ["Crowd", ["0%", "25%", "50%", "75%", "100%"], 3],
+}
+static var values := {}
+static var _persistent := false
+
+
+static func value(key: String) -> int:
+	return values.get(key, OPTIONS[key][2])
+
+
+static func ratio(key: String) -> float:
+	return value(key) / float(OPTIONS[key][1].size() - 1)
+
+
+static func label(key: String) -> String:
+	return OPTIONS[key][1][value(key)]
+
+
+static func cycle(key: String, step := 1) -> void:
+	values[key] = posmod(value(key) + step, OPTIONS[key][1].size())
+	save_file()
+
+
+static func load_file() -> void:
+	_persistent = true
+	var file := ConfigFile.new()
+	if file.load(PATH) != OK:
+		return
+	for key: String in OPTIONS:
+		var stored: Variant = file.get_value("settings", key, OPTIONS[key][2])
+		if stored is int:
+			values[key] = clampi(stored, 0, OPTIONS[key][1].size() - 1)
+
+
+static func save_file() -> void:
+	if not _persistent:
+		return
+	var file := ConfigFile.new()
+	for key: String in OPTIONS:
+		file.set_value("settings", key, value(key))
+	file.save(PATH)

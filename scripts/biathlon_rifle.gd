@@ -4,6 +4,8 @@ extends Node3D
 
 signal fired(muzzle_pos: Vector3, direction: Vector3)
 signal cycled
+## A mechanical sound: "mag_in", "bolt_open" or "bolt_close".
+signal handled(sound: String)
 
 const MUZZLE_SPEED := 260.0
 const BOLT_TRAVEL := 0.07
@@ -14,6 +16,19 @@ const REAR := Vector3(0, 0.094, 0.05)
 const FRONT := Vector3(0, 0.0908, -0.64)
 const CLICK := 0.0004 # radians, 2 cm at the targets
 const MAX_CLICKS := 20
+const Model := preload("res://scripts/rifle_model.gd")
+const MUZZLE := Vector3(0, 0.045, -0.70)
+const PORT := Vector3(0.022, 0.046, -0.055)
+const RECOIL_TIME := 0.18
+const CASES := 10
+const CASE_LIFE := 25.0
+# The game breaks the shot at 0.65. Resistance builds up to it from the first stage.
+const WALL := Vector2(0.28, 0.65)
+# Muzzle up beside the right hip, out of the picture. Desktop draw starts here.
+const LOW_READY := Vector3(0.17, -0.42, 0.10)
+const LOW_TURN := Vector3(0.95, -0.35, -0.65)
+const CANT := Vector3(0.045, -0.015, -0.02)
+const CANT_TURN := Vector3(0.20, -0.22, -0.95)
 
 enum Action { EMPTY, CLOSED, OPEN, CHAMBERED, SPENT }
 
@@ -22,14 +37,21 @@ var ammo_in_mag := 0 # Includes the chambered round.
 var action := Action.EMPTY
 var windage := 0
 var elevation := 0
+var spares := Model.SPARES
+## Targets of the shooter's own lane. Only read while the aim assist setting is on.
+var assist_targets: Array = []
 
-var _muzzle: Marker3D
-var _rear: Node3D
-var _turrets: Array[Node3D] = []
-var _bolt: Node3D
-var _flash: MeshInstance3D
-var _magazine: MeshInstance3D
 var _visual_root: Node3D
+var _model: Skeleton3D
+var _poses: Array[Transform3D] = []
+var _soft_rim: MeshInstance3D
+var _flash: MeshInstance3D
+var _rear := REAR
+var _bolt := BOLT
+var _bolt_tween: Tween
+var _magazine := Transform3D(Basis.IDENTITY, MAG_WELL)
+var _magazine_shown := false
+var _insert := 0.0 # Desktop magazine change, one to zero.
 var _carrying_mag := false
 var _moving_bolt := false
 var _bolt_start := 0.0
@@ -48,179 +70,56 @@ var _aim_valid := false
 var _dry := 0.0
 var _recoil := 0.0
 var _kick := 0.0
-var _case: MeshInstance3D
-var _case_velocity := Vector3.ZERO
-var _case_age := 0.0
-var _bolt_tween: Tween
+var _climb := 10.0 # Seconds since the shot.
+var _climb_side := 1.0
+var _calm := 0.0
+var _hold := 0.0
+var _held := Quaternion.IDENTITY
+var _pull := Vector2.ZERO
+var _trigger := 0.0
+var _trigger_step := 0
+var _vr := false
+var _raised := false
+var _draw := 0.0
+var _stow := 0.0
+var _flaps := 0.0
+var _aim_pose := Transform3D.IDENTITY
+var _carry := Transform3D.IDENTITY
+var _case: MultiMeshInstance3D
+var _brass: Array[Dictionary] = []
+var _next_case := 0
+var _rng := RandomNumberGenerator.new()
+var _noise := FastNoiseLite.new()
 
 
 func _ready() -> void:
+	_noise.frequency = 1.0
+	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_rng.seed = 2207
 	_visual_root = Node3D.new()
 	add_child(_visual_root)
-	var walnut := _material(Color("a75229"))
-	var steel := _material(Color("506174"), 0.57)
-	var rubber := _material(Color("131c29"))
-	var accent := _material(Color("f8aa36"))
-
-	var silver := _material(Color("adbed1"))
-	var graphite := _material(Color("253646"))
-
-	# Shoulder pad, raised cheek rest, grip, fore-end and receiver.
-	_box(_visual_root, Vector3(0, -0.04, 0.21), Vector3(0.048, 0.075, 0.30), walnut)
-	_box(_visual_root, Vector3(0, -0.04, 0.365), Vector3(0.055, 0.135, 0.025), rubber)
-	_rail(Vector3(0, 0.009, 0.21), Vector3(0.058, 0.033, 0.16), rubber)
-	_rail(Vector3(0, 0.004, 0.21), Vector3(0.059, 0.032, 0.154), accent)
-	_box(_visual_root, Vector3(0, -0.018, 0.033), Vector3(0.04, 0.11, 0.065), walnut).rotation.x = -0.3
-	_box(_visual_root, Vector3(0, 0.002, -0.16), Vector3(0.055, 0.045, 0.46), walnut)
-	_box(_visual_root, Vector3(0, -0.024, -0.28), Vector3(0.05, 0.015, 0.18), rubber)
-	_rail(Vector3(0, 0.04, -0.05), Vector3(0.042, 0.037, 0.26), graphite)
-	_rail(Vector3(0, 0.04, 0.081), Vector3(0.036, 0.031, 0.005), silver)
-	_rail(Vector3(0, 0.04, 0.085), Vector3(0.032, 0.028, 0.006), rubber)
-	_rail(Vector3(0, 0.04, 0.09), Vector3(0.012, 0.012, 0.01), steel)
-	_box(_visual_root, Vector3(0, 0.057, -0.055), Vector3(0.024, 0.006, 0.24), steel)
-	for side in [-1, 1]:
-		_box(_visual_root, Vector3(side * 0.0275, 0.01, -0.16), Vector3(0.002, 0.006, 0.455), accent)
-		_box(_visual_root, Vector3(side * 0.023, 0.033, -0.004), Vector3(0.006, 0.017, 0.16), steel)
-		for y in [0.029, 0.037]:
-			_rail(Vector3(side * 0.023, y, 0.077), Vector3(0.004, 0.004, 0.004), rubber)
-	_box(_visual_root, Vector3(0, -0.061, -0.035), Vector3(0.016, 0.005, 0.065), graphite)
-	_box(_visual_root, Vector3(0, -0.04, -0.067), Vector3(0.016, 0.045, 0.005), graphite)
-	_box(_visual_root, Vector3(0, -0.036, -0.026), Vector3(0.009, 0.032, 0.006), accent).rotation.x = 0.32
-	_cylinder(_visual_root, Vector3(0, 0.045, -0.44), 0.012, 0.52, steel).rotation.x = PI / 2
-	_magazine = _box(_visual_root, MAG_WELL, Vector3(0.035, 0.082, 0.055), steel)
-
-	_rear = Node3D.new()
-	_visual_root.add_child(_rear)
-	_ring(_rear, Vector3.ZERO, 0.008, 0.019, graphite)
-	_ring(_rear, Vector3.BACK * 0.004, 0.0075, 0.015, rubber)
-	_ring(_rear, Vector3.BACK * 0.006, 0.0145, 0.0153, silver)
-	_ring(_rear, Vector3.BACK * 0.0065, 0.0087, 0.0094, accent)
-	for i in 12:
-		var angle := TAU * i / 12
-		var mark := Vector3(sin(angle) * 0.012, cos(angle) * 0.012, 0.00785)
-		_box(_rear, mark, Vector3(0.0007, 0.002 if i % 3 == 0 else 0.001, 0.0004), silver).rotation.z = -angle
-	_box(_rear, Vector3(0, -0.026, 0), Vector3(0.018, 0.027, 0.018), steel)
-	for _dial in 2:
-		var turret := Node3D.new()
-		_rear.add_child(turret)
-		_turrets.append(turret)
-		_cylinder(turret, Vector3.UP * 0.022, 0.009, 0.014, graphite)
-		_cylinder(turret, Vector3.UP * 0.021, 0.0096, 0.003, accent)
-		_cylinder(turret, Vector3.UP * 0.029, 0.007, 0.002, steel)
-		for i in 16:
-			var angle := TAU * i / 16
-			var ridge := Vector3(sin(angle) * 0.009, 0.026, cos(angle) * 0.009)
-			_box(turret, ridge, Vector3(0.0015, 0.005, 0.001), accent if i == 0 else steel).rotation.y = angle
-		_merge(turret)
-	_merge(_rear)
-	_box(_visual_root, FRONT + Vector3.DOWN * 0.025, Vector3(0.01, 0.032, 0.019), steel)
-	_ring(_visual_root, FRONT, 0.014, 0.018, rubber)
-	_ring(_visual_root, FRONT, 0.0058, 0.0088, accent)
-	for side in [-1, 1]:
-		_box(_visual_root, FRONT + Vector3.RIGHT * side * 0.01, Vector3(0.009, 0.0015, 0.002), rubber)
-
-	_merge(_visual_root, _magazine)
-	_bolt = Node3D.new()
-	_visual_root.add_child(_bolt)
-	_cylinder(_bolt, Vector3.LEFT * 0.032, 0.006, 0.055, steel).rotation.z = PI / 2
-	_cylinder(_bolt, Vector3.ZERO, 0.014, 0.031, graphite)
-	for y in [-0.011, 0.011]:
-		_cylinder(_bolt, Vector3.UP * y, 0.0145, 0.005, accent)
-	for y in [-0.005, 0, 0.005]:
-		_cylinder(_bolt, Vector3.UP * y, 0.0145, 0.002, steel)
-	_merge(_bolt)
-	_case = _cylinder(self, Vector3.ZERO, 0.0035, 0.016, _material(Color("f6c963"), 0.55))
-	_case.top_level = true
-	_muzzle = Marker3D.new()
-	_visual_root.add_child(_muzzle)
-	_muzzle.position = Vector3(0, 0.045, -0.70)
-	var glow := _material(Color("ffdd69"))
-	glow.emission_enabled = true
-	glow.emission = Color("ffbf30")
-	glow.emission_energy_multiplier = 4
-	_flash = _cylinder(_muzzle, Vector3.FORWARD * 0.035, 0.025, 0.07, glow)
-	_flash.rotation.x = PI / 2
+	_model = Model.new().build(FRONT)
+	_visual_root.add_child(_model)
+	_poses.resize(Model.BONES.size())
+	_soft_rim = Model.soft_rim()
+	_visual_root.add_child(_soft_rim)
+	_flash = Model.flash()
+	_flash.position = MUZZLE
+	_visual_root.add_child(_flash)
+	_case = Model.casings(CASES)
+	add_child(_case)
+	_case.global_transform = Transform3D.IDENTITY
+	for i in CASES:
+		_brass.append({"age": CASE_LIFE, "at": Vector3.ZERO, "speed": Vector3.ZERO, "basis": Basis.IDENTITY, "spin": Vector3.ZERO})
 	reset_stage(true)
-
-
-func _rail(at: Vector3, size: Vector3, mat: Material) -> void:
-	var rail := _cylinder(_visual_root, at, size.x / 2, size.z, mat)
-	rail.rotation.x = PI / 2
-	rail.scale.z = size.y / size.x
-
-
-# Bake rigid details into one vertex-coloured surface per moving assembly.
-func _merge(parent: Node3D, skip: MeshInstance3D = null) -> void:
-	var base := 0
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for part in parent.get_children():
-		if not part is MeshInstance3D or part == skip:
-			continue
-		var mat := part.material_override as StandardMaterial3D
-		var arrays: Array = part.mesh.surface_get_arrays(0)
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normal_transform: Basis = part.basis.inverse().transposed()
-		surface.set_color(mat.albedo_color.srgb_to_linear())
-		for i in vertices.size():
-			surface.set_normal((normal_transform * normals[i]).normalized())
-			surface.add_vertex(part.transform * vertices[i])
-		for index in arrays[Mesh.ARRAY_INDEX]:
-			surface.add_index(base + index)
-		base += vertices.size()
-		part.free()
-	var finish := _material(Color.WHITE, 0.28)
-	finish.vertex_color_use_as_albedo = true
-	finish.roughness = 0.42
-	_mesh(parent, Vector3.ZERO, surface.commit(), finish)
-
-
-func _material(color: Color, metallic := 0.0) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.metallic = metallic
-	return mat
-
-
-func _mesh(parent: Node3D, at: Vector3, mesh: Mesh, mat: Material) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.mesh = mesh
-	part.material_override = mat
-	part.position = at
-	parent.add_child(part)
-	return part
-
-
-func _box(parent: Node3D, at: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	return _mesh(parent, at, box, mat)
-
-
-func _cylinder(parent: Node3D, at: Vector3, radius: float, length: float, mat: Material) -> MeshInstance3D:
-	var cyl := CylinderMesh.new()
-	cyl.radial_segments = 16
-	cyl.rings = 0
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = length
-	return _mesh(parent, at, cyl, mat)
-
-
-func _ring(parent: Node3D, at: Vector3, inner: float, outer: float, mat: Material) -> void:
-	var ring := TorusMesh.new()
-	ring.rings = 32
-	ring.ring_segments = 8
-	ring.inner_radius = inner
-	ring.outer_radius = outer
-	_mesh(parent, at, ring, mat).rotation.x = PI / 2
 
 
 func reset_stage(reset_sights := false) -> void:
 	set_process(false)
+	# The race can move on at once while the rifle is still being lowered.
+	_stow = 1.0 if drawn and _raised and not _vr else 0.0
 	drawn = false
+	_raised = false
 	action = Action.EMPTY
 	ammo_in_mag = 0
 	_carrying_mag = false
@@ -228,67 +127,129 @@ func reset_stage(reset_sights := false) -> void:
 	_stick_held = false
 	_slap_angle = 0
 	_recoil = 0
+	_climb = 10
 	_dry = 0
 	supported = false
 	_brace = false
 	_prone = false
 	_breath = 0
 	_pulse = 0
+	_calm = 0
+	_hold = 0
+	_pull = Vector2.ZERO
 	_support_weight = 0
 	_aim_valid = false
-	_case.hide()
+	_trigger = 0
+	_trigger_step = 0
+	_draw = 0
+	_insert = 0
+	_carry = Transform3D.IDENTITY
 	if _bolt_tween:
 		_bolt_tween.kill()
 	_flash.hide()
 	_visual_root.transform = Transform3D.IDENTITY
-	_magazine.hide()
-	_magazine.position = MAG_WELL
-	_bolt.position = BOLT
+	_magazine_shown = _magazine_shown and _stow > 0
+	_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
+	_bolt = BOLT
 	if reset_sights:
 		windage = 0
 		elevation = 0
+		spares = Model.SPARES
+		for shell in _brass:
+			shell.age = CASE_LIFE
+	elif spares == 0:
+		spares = Model.SPARES
+	_place_cases()
+	set_process(_case.visible)
 	_update_rear()
 
 
 func _process(delta: float) -> void:
 	if _recoil > 0:
 		_recoil = maxf(0, _recoil - delta)
-		var age := 0.18 - _recoil
+		var age := RECOIL_TIME - _recoil
 		# Fast rearward kick, then a smaller counter-motion as the shoulder settles.
-		var kick := _kick * exp(-age * 24.0) * (_recoil / 0.18)
+		var kick := _kick * minf(1, age / 0.006) * exp(-age * 15.0) * (_recoil / RECOIL_TIME)
 		_flash.visible = age < 0.025
-		_visual_root.position.z = kick * 0.018
-		_visual_root.rotation.x = kick * cos(age * 21.0) * 0.032
-	if _case.visible:
-		_case_age += delta
-		_case.global_position += _case_velocity * delta + Vector3.DOWN * 4.905 * delta * delta
-		_case_velocity.y -= 9.81 * delta
-		_case.rotate_object_local(Vector3.RIGHT, 22.0 * delta)
-		if _case_age > 0.7 or _case.global_position.y < 0.02:
-			_case.hide()
+		_visual_root.transform = _carry * Transform3D(
+			Basis.from_euler(Vector3(cos(age * 27.0) * 0.030, 0, _climb_side * 0.011) * kick), Vector3.BACK * kick * 0.016)
+	var rolling := _case.visible
+	if rolling:
+		_tumble(delta)
 	_dry = move_toward(_dry, 0, delta)
 	_slap_angle = move_toward(_slap_angle, 0, delta * 0.34)
-	if _slap_angle == 0 and _recoil == 0 and _dry == 0 and not _case.visible:
+	if not _vr:
+		_trigger = move_toward(_trigger, 0, delta * 7.0)
+	if _slap_angle == 0 and _recoil == 0 and _dry == 0 and _trigger == 0 and not rolling:
 		set_process(false)
+	_sync()
 
 
 func _eject() -> void:
-	_case.global_transform = _visual_root.global_transform * Transform3D(
-		Basis(Vector3.RIGHT, PI / 2), Vector3(0.032, 0.05, -0.02))
-	_case_velocity = global_basis * Vector3(1.25, 1.05, 0.16)
-	_case_age = 0
-	_case.show()
+	var shell := _brass[_next_case]
+	_next_case = (_next_case + 1) % CASES
+	shell.at = _visual_root.global_transform * PORT
+	shell.basis = _visual_root.global_basis.orthonormalized() * Basis(Vector3.RIGHT, PI / 2)
+	shell.speed = global_basis * Vector3(_rng.randf_range(1.05, 1.45), _rng.randf_range(0.9, 1.25), _rng.randf_range(0.05, 0.4))
+	shell.spin = Vector3(_rng.randf_range(-9, 9), _rng.randf_range(10, 22), _rng.randf_range(-26, -14))
+	shell.age = 0.0
+	_place_cases()
 	set_process(true)
+
+
+func _place_cases() -> void:
+	_case.visible = false
+	for i in CASES:
+		var shell := _brass[i]
+		if shell.age < CASE_LIFE:
+			_case.visible = true
+			var fade := minf(1.0, (CASE_LIFE - shell.age) * 2.0)
+			_case.multimesh.set_instance_transform(i, Transform3D(shell.basis.scaled(Vector3.ONE * fade), shell.at))
+		else:
+			_case.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.DOWN))
+
+
+# Brass rings off the shooting mat and lies there, or sinks into the snow beside it.
+func _tumble(delta: float) -> void:
+	for shell in _brass:
+		if shell.age >= CASE_LIFE:
+			continue
+		shell.age += delta
+		if shell.speed == Vector3.ZERO:
+			continue
+		var at: Vector3 = shell.at + shell.speed * delta + Vector3.DOWN * 4.905 * delta * delta
+		shell.speed.y -= 9.81 * delta
+		var turn: Vector3 = shell.spin * delta
+		if turn.length_squared() > 0:
+			shell.basis = (Basis(turn.normalized(), turn.length()) * shell.basis).orthonormalized()
+		var across := absf(fposmod(at.x, BiathlonCourse.LANE_SPACING) - BiathlonCourse.LANE_SPACING * 0.5)
+		var mat := across < 1.4 and absf(at.z) < 1.1
+		var floor_height := 0.064 if mat else 0.0
+		if at.y < floor_height:
+			at.y = floor_height
+			if mat and shell.speed.y < -0.35:
+				shell.speed = Vector3(shell.speed.x * 0.52, -shell.speed.y * 0.38, shell.speed.z * 0.52)
+				shell.spin *= Vector3(0.4, 0.8, -0.35)
+			else:
+				# Come to rest lying on its side.
+				shell.speed = Vector3.ZERO
+				var axis: Vector3 = (shell.basis.y * Vector3(1, 0, 1)).normalized()
+				axis = axis if axis.length_squared() > 0 else Vector3.RIGHT
+				shell.basis = Basis(axis.cross(Vector3.UP), axis, Vector3.UP).orthonormalized()
+		shell.at = at
+	_place_cases()
 
 
 func _load() -> void:
 	if drawn and action == Action.EMPTY:
 		_carrying_mag = false
-		_magazine.position = MAG_WELL
-		_magazine.show()
+		_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
+		_magazine_shown = true
+		spares = maxi(0, spares - 1)
 		ammo_in_mag = 5
 		action = Action.CLOSED
 		_dry = 0
+		handled.emit("mag_in")
 
 
 func _cycle(animate := false) -> void:
@@ -299,18 +260,20 @@ func _cycle(animate := false) -> void:
 	if action == Action.OPEN:
 		action = Action.CHAMBERED
 		cycled.emit()
+		handled.emit("bolt_close")
 	elif action == Action.SPENT or action == Action.CLOSED:
 		if action == Action.SPENT:
 			_eject()
 		action = Action.OPEN
+		handled.emit("bolt_open")
 		destination.z += BOLT_TRAVEL
 	if _bolt_tween:
 		_bolt_tween.kill()
 	if animate:
 		_bolt_tween = create_tween().set_trans(Tween.TRANS_SINE)
-		_bolt_tween.tween_property(_bolt, "position", destination, 0.085)
+		_bolt_tween.tween_property(self, "_bolt", destination, 0.085)
 	else:
-		_bolt.position = destination
+		_bolt = destination
 
 
 func can_fire() -> bool:
@@ -318,23 +281,44 @@ func can_fire() -> bool:
 
 
 func try_fire() -> bool:
+	if drawn:
+		_trigger = 1
+		set_process(true)
 	if not can_fire():
 		if drawn:
 			_dry = 0.8
-			set_process(true)
 		return false
-	# A quick trigger can arrive before the desktop bolt animation finishes.
+	# A quick trigger can arrive before the desktop animations finish.
 	if _bolt_tween and _bolt_tween.is_running():
 		_bolt_tween.kill()
-		_bolt.position = BOLT
+		_bolt = BOLT
+	_draw = 0
+	_insert = 0
+	_carry = Transform3D.IDENTITY
 	action = Action.SPENT
 	ammo_in_mag -= 1
-	set_process(true)
-	_recoil = 0.18
+	_recoil = RECOIL_TIME
+	_climb = 0
+	_climb_side = _rng.randf_range(-1, 1)
+	_trigger_step = 0
 	_kick = (0.78 if _prone else 1.0) * (1.0 - _support_weight * 0.31)
+	_flash.rotation.z = _climb_side * PI
 	_flash.show()
-	fired.emit(_muzzle.global_position, -_muzzle.global_basis.z.normalized())
+	# The bore itself, never the animated model.
+	fired.emit(global_transform * MUZZLE, -global_basis.z.normalized())
 	return true
+
+
+## Haptic wall of a two-stage trigger. Ticks tighten towards the break and stay
+## silent unless a round is ready. Returns the resistance, zero to one.
+func trigger_feedback(value: float, controller: XRController3D) -> float:
+	_trigger = clampf(value, 0, 1)
+	var wall := clampf(inverse_lerp(WALL.x, WALL.y, value), 0, 1) if can_fire() else 0.0
+	var step := int(wall * 6.0)
+	if step > _trigger_step and controller and controller.get_is_active():
+		controller.trigger_haptic_pulse("haptic", 90.0 + step * 30.0, 0.05 + 0.045 * step, 0.014, 0)
+	_trigger_step = step
+	return wall
 
 
 func adjust_sights(horizontal: int, vertical: int) -> void:
@@ -345,10 +329,35 @@ func adjust_sights(horizontal: int, vertical: int) -> void:
 
 
 func _update_rear() -> void:
-	var turn := TAU / 32
-	_turrets[0].basis = Basis(Vector3.UP, elevation * turn)
-	_turrets[1].basis = Basis(Vector3.BACK, -PI / 2) * Basis(Vector3.UP, windage * turn)
-	_rear.position = REAR + Vector3(windage, elevation, 0) * CLICK * (REAR.z - FRONT.z)
+	_rear = REAR + Vector3(windage, elevation, 0) * CLICK * (REAR.z - FRONT.z)
+	_soft_rim.position = _rear + Vector3.BACK * 0.0057
+	_sync()
+
+
+func _pose(bone: int, pose: Transform3D) -> void:
+	if _poses[bone] != pose:
+		_poses[bone] = pose
+		_model.set_bone_pose(bone, pose)
+
+
+# Bones follow the mechanical state. Unchanged parts cost nothing.
+func _sync() -> void:
+	var click := TAU / 32
+	_pose(1, Transform3D(Basis.IDENTITY, _rear))
+	_pose(2, Transform3D(Basis(Vector3.UP, elevation * click), _rear))
+	_pose(3, Transform3D(Basis(Vector3.BACK, -PI / 2) * Basis(Vector3.UP, windage * click), _rear))
+	# The handle first hinges back to unlock, then draws the bolt with it.
+	var lean := 0.30 * smoothstep(0.0, 0.25, (_bolt.z - BOLT.z) / BOLT_TRAVEL)
+	var hinge := Transform3D(Basis(Vector3.UP, -lean), Vector3.LEFT * Model.HANDLE)
+	_pose(4, Transform3D(Basis.IDENTITY, _bolt) * hinge * Transform3D(Basis.IDENTITY, Vector3.RIGHT * Model.HANDLE))
+	_pose(5, Transform3D(Basis(Vector3.RIGHT, -_trigger * 0.20), Model.TRIGGER))
+	var open := _flaps * 1.63 # Edge-on to the shooter.
+	_pose(6, Transform3D(Basis(Vector3.RIGHT, -open), FRONT + Model.FRONT_HINGE))
+	_pose(7, Transform3D(Basis(Vector3.UP, open), _rear + Model.REAR_HINGE))
+	var hidden := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, 0, -0.2))
+	_pose(8, _magazine if _magazine_shown else hidden)
+	for i in Model.SPARES:
+		_pose(9 + i, Model.spare(i) if i < spares else hidden)
 
 
 func slap(side := 1.0) -> void:
@@ -360,7 +369,10 @@ func slap(side := 1.0) -> void:
 func desktop_key(key: Key) -> void:
 	match key:
 		KEY_G: drawn = true
-		KEY_L: _load()
+		KEY_L:
+			if drawn and action == Action.EMPTY:
+				_load()
+				_insert = 1
 		KEY_B: _cycle(true)
 		KEY_LEFT: adjust_sights(-1, 0)
 		KEY_RIGHT: adjust_sights(1, 0)
@@ -373,10 +385,21 @@ func desktop_key(key: Key) -> void:
 func set_motion(delta: float, breath: float, pulse: float, prone: bool, braced := false) -> void:
 	_dt = maxf(delta, 0.0)
 	_time += _dt
+	_climb += _dt
+	var last := _breath
 	_breath = clampf(breath, -1.0, 1.0)
 	_pulse = clampf(pulse, 0.0, 1.0)
 	_prone = prone
 	_brace = braced
+	if _dt > 0:
+		# Empty lungs at rest: the natural pause to release the shot in.
+		var still := _breath < 0.16 and absf(_breath - last) < 0.45 * _dt
+		_calm = lerpf(_calm, float(still), 1.0 - exp(-5.0 * _dt))
+
+
+# Muscles wander smoothly and never repeat, unlike a sum of sines.
+func _wander(speed: float, axis: float) -> float:
+	return _noise.get_noise_2d(_time * speed, axis)
 
 
 func _sway(bpm: float, vr: bool) -> Basis:
@@ -385,16 +408,54 @@ func _sway(bpm: float, vr: bool) -> Basis:
 	var scale_factor := (0.66 if _prone else 1.0) * (1.0 - 0.49 * _support_weight)
 	if vr:
 		scale_factor *= 0.65
-	# Respiratory rise, brief pulse and fine muscular tremor move the actual bore.
+	if _assisted():
+		scale_factor *= 0.55
+	# Respiratory rise, brief pulse and muscular drift move the actual bore.
 	var lift := _breath * (0.0011 + 0.0065 * effort)
 	var beat := _pulse * (0.00042 + 0.0017 * effort)
-	var tremor := 0.00014 + 0.00052 * effort
-	var pitch := lift + beat + tremor * sin(_time * 43.0)
-	var yaw := -0.28 * lift + 0.35 * beat + tremor * (sin(_time * 34.0) + sin(_time * 3.8))
+	var drift := (0.00060 + 0.0021 * effort) * (1.0 - 0.45 * _calm) * (1.0 - 0.25 * _hold)
+	var tremor := 0.00016 + 0.00060 * effort
+	var pitch := lift + beat + drift * _wander(0.75, 11.5) + tremor * _wander(11.0, 37.5)
+	var yaw := -0.28 * lift + 0.35 * beat + drift * _wander(0.62, 71.5) + tremor * _wander(9.0, 93.5)
+	# The shot throws the muzzle up. It drops back while the bolt is worked.
+	var throw := _kick * (1.0 - exp(-70.0 * _climb)) * exp(-9.0 * _climb)
+	pitch += throw * 0.0075
+	yaw += throw * 0.0026 * _climb_side
 	return Basis.from_euler(Vector3(pitch, yaw, 0) * scale_factor)
 
 
+# Attention, not a hidden buff: only a still mouse or hand earns the small bonus.
+func _track_hold(orientation: Quaternion) -> void:
+	if _dt > 0:
+		var steady := _held.angle_to(orientation) < 0.035 * _dt
+		_hold = move_toward(_hold, float(steady), _dt * (0.7 if steady else 3.0))
+		_held = orientation
+
+
+func _assisted() -> bool:
+	return GameSettings.value("aim_assist") > 0
+
+
+# Lean the sight line part of the way to the closest standing target.
+func _magnetism() -> void:
+	var eye := global_transform * _rear
+	var line := (FRONT - _rear).normalized()
+	var nearest := 0.024
+	var goal := Vector2.ZERO
+	for target: Node3D in assist_targets:
+		if target.get("is_hit"):
+			continue
+		var direction := (global_basis.inverse() * (target.global_position - eye)).normalized()
+		var angle := line.angle_to(direction)
+		if angle < nearest:
+			nearest = angle
+			goal = Vector2(direction.y - line.y, line.x - direction.x) * 0.42 * (1.0 - smoothstep(0.009, 0.024, angle))
+	_pull = _pull.lerp(goal, 1.0 - exp(-9.0 * _dt))
+	global_basis = global_basis * Basis.from_euler(Vector3(_pull.x, _pull.y, 0))
+
+
 func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, vr: bool, enabled: bool, bpm: float) -> void:
+	_vr = vr
 	# Use head yaw alone for body anchors so looking down doesn't move the hip.
 	var body := Transform3D(Basis(Vector3.UP, camera.global_rotation.y), camera.global_position)
 	if not drawn:
@@ -403,7 +464,13 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 			var hand := body.affine_inverse() * right.global_position
 			drawn = hand.z > -0.04 and hand.distance_to(Vector3(0.19, -0.12, 0.14)) < 0.29
 		if not drawn:
+			_lower(camera)
 			return
+	if not _raised:
+		_raised = true
+		_visual_root.show()
+		_stow = 0
+		_draw = 0.0 if vr else 1.0
 
 	if vr:
 		global_transform = right.global_transform
@@ -411,6 +478,7 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 			supported = false
 			_aim_valid = false
 		if enabled:
+			trigger_feedback(right.get_float("trigger"), right)
 			var previous := action
 			_handle_left(body, left.global_position, _grip(left))
 			if previous != action and left.get_is_active():
@@ -435,15 +503,93 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 			orientation = _aim.slerp(orientation, 1.0 - exp(-rate * _dt)).normalized()
 		_aim = orientation
 		_aim_valid = enabled and action == Action.CHAMBERED
+		_track_hold(_aim)
 		global_basis = Basis(_aim) * _sway(bpm, true)
 	else:
 		supported = _brace and enabled
+		_track_hold(camera.global_basis.get_rotation_quaternion())
 		# Desktop cheek weld aligns the eye with the actual movable aperture.
-		var alignment := Basis.looking_at(FRONT - _rear.position).inverse()
-		var offset := Vector3.FORWARD * 0.22 - alignment * _rear.position
+		var alignment := Basis.looking_at(FRONT - _rear).inverse()
+		var offset := Vector3.FORWARD * 0.22 - alignment * _rear
 		var sight := Transform3D(alignment, offset)
 		global_transform = camera.global_transform * Transform3D(_sway(bpm, false), Vector3.ZERO) * sight
+	if enabled and _assisted():
+		_magnetism()
 	rotate_object_local(Vector3.UP, _slap_angle)
+	_aim_pose = camera.global_transform.affine_inverse() * global_transform
+	_animate()
+
+
+# Model-only motion. Aiming and handling never wait for it.
+func _animate() -> void:
+	_draw = move_toward(_draw, 0, _dt / 0.40)
+	_flaps = move_toward(_flaps, 1, _dt / 0.26)
+	_insert = move_toward(_insert, 0, _dt * (1.75 if action == Action.CLOSED else 7.0))
+	_carry = _low(LOW_READY, LOW_TURN, _draw * _draw * _draw)
+	if _insert > 0:
+		# Out of the rack, under the receiver, then pressed home.
+		var t := 1.0 - _insert
+		var rest := Model.spare(spares)
+		var below := Transform3D(Basis(Vector3.RIGHT, 0.14), MAG_WELL + Vector3(0, -0.068, 0.004))
+		var clear := Transform3D(rest.basis, rest.origin + rest.basis * Vector3(0, -0.075, 0) + Vector3.RIGHT * 0.012)
+		_magazine = rest.interpolate_with(clear, smoothstep(0.05, 0.28, t)).interpolate_with(below, smoothstep(0.22, 0.58, t))
+		_magazine = _magazine.interpolate_with(Transform3D(Basis.IDENTITY, MAG_WELL), smoothstep(0.62, 0.80, t))
+		# Roll the well into view, then settle back behind the sights.
+		_carry = _carry * _low(CANT, CANT_TURN, smoothstep(0.0, 0.30, t) - smoothstep(0.78, 1.0, t))
+	elif not _vr:
+		_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
+	if _recoil == 0:
+		_visual_root.transform = _carry
+	_sync()
+
+
+func _low(place: Vector3, turn: Vector3, amount: float) -> Transform3D:
+	return Transform3D(Basis.from_euler(turn * amount), place * amount)
+
+
+func _lower(camera: Camera3D) -> void:
+	_flaps = move_toward(_flaps, 0, _dt / 0.26)
+	if _stow > 0:
+		_stow = move_toward(_stow, 0, _dt / 0.36)
+		var t := 1.0 - _stow
+		_visual_root.global_transform = camera.global_transform * _aim_pose * _low(LOW_READY, LOW_TURN, t * t)
+		if _stow == 0:
+			_visual_root.transform = Transform3D.IDENTITY
+			_magazine_shown = false
+	# Only a headset can look back at its own shoulder.
+	_visual_root.visible = _vr or _stow > 0
+	_sync()
+
+
+## Where the model is drawn, including recoil and the desktop draw.
+func visual_transform() -> Transform3D:
+	return _visual_root.global_transform
+
+
+func knob_position() -> Vector3:
+	return _poses[4].origin
+
+
+func magazine_transform() -> Transform3D:
+	return _magazine
+
+
+func trigger_value() -> float:
+	return _trigger
+
+
+## What the hands are busy with: "magazine", "bolt" or nothing.
+func manipulating() -> String:
+	if _carrying_mag or _insert > 0:
+		return "magazine"
+	if _moving_bolt or (not _vr and (action == Action.OPEN or (_bolt_tween and _bolt_tween.is_running()))):
+		return "bolt"
+	return ""
+
+
+## True while the model is in front of the player.
+func in_hands() -> bool:
+	return drawn or _stow > 0
 
 
 func _grip(controller: XRController3D) -> bool:
@@ -456,10 +602,10 @@ func _handle_left(body: Transform3D, hand: Vector3, grip: bool) -> void:
 	supported = false
 	if not grip:
 		_moving_bolt = false
-		_bolt.position = BOLT + Vector3.BACK * (BOLT_TRAVEL if action == Action.OPEN else 0.0)
+		_bolt = BOLT + Vector3.BACK * (BOLT_TRAVEL if action == Action.OPEN else 0.0)
 		if _carrying_mag:
 			_carrying_mag = false
-			_magazine.hide()
+			_magazine_shown = false
 	elif action == Action.EMPTY:
 		# Keep the magazine reachable above the mat for physically prone users.
 		var hip := body * Vector3(-0.2, -0.62, 0)
@@ -467,18 +613,18 @@ func _handle_left(body: Transform3D, hand: Vector3, grip: bool) -> void:
 		if hand.distance_to(hip) < 0.31:
 			_carrying_mag = true
 		if _carrying_mag:
-			_magazine.show()
-			_magazine.global_position = hand
+			_magazine_shown = true
+			_magazine = Transform3D(Basis.IDENTITY, local)
 			if local.distance_to(MAG_WELL) < 0.13:
 				_load()
 		return
 	elif ammo_in_mag > 0 and action != Action.CHAMBERED:
-		if not _moving_bolt and local.distance_to(_bolt.position) < 0.135:
+		if not _moving_bolt and local.distance_to(_bolt) < 0.135:
 			_moving_bolt = true
-			_bolt_start = local.z - (_bolt.position.z - BOLT.z)
+			_bolt_start = local.z - (_bolt.z - BOLT.z)
 		if _moving_bolt:
 			var travel := clampf(local.z - _bolt_start, 0, BOLT_TRAVEL)
-			_bolt.position.z = BOLT.z + travel
+			_bolt.z = BOLT.z + travel
 			if action != Action.OPEN and travel >= BOLT_TRAVEL - 0.005:
 				_cycle()
 				_bolt_start = local.z - BOLT_TRAVEL

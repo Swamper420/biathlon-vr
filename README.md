@@ -7,11 +7,30 @@ Cross-platform **Godot 4.8 OpenXR** biathlon VR game targeting:
 
 ## Race setup
 
-Choose **Sprint** for two laps or **Individual** for four. Cycle **Bots +** before starting to fill up to six places including humans. Zero bots gives you a solo time trial or a humans-only race.
+Choose a format:
+
+- **Sprint**: three laps, two visits to the range, ten shots.
+- **Individual**: five laps, four visits, twenty shots.
+- **Pursuit**: four laps, three visits and staggered starts. You set off in the middle of the field, and the first skier across the line wins. The stages are prone, prone and standing.
+
+Cycle **Bots** before starting to fill up to six places including humans. Zero bots gives you a solo time trial or a humans-only race. **Rivals** sets them to Easy, Normal or Hard. Each bot is a named athlete with their own strengths, from quick skiers who miss to steady marksmen.
+
+Races begin with a 3-2-1 countdown. Push right after GO for a small boost. Pushing early costs you a moment.
 
 For multiplayer, one player selects **Host LAN**. Everyone else selects **Join LAN** on the same local network. The game searches for the first open host for six seconds. Wait for the player count, then the host chooses a race. The grid closes at the start. Returning to the menu disconnects you. The host should stay on the results screen until everyone finishes.
 
 Discovery uses IPv4 UDP broadcast on port 28501. Gameplay uses ENet on UDP 28502. Allow both through the local firewall and use a trusted network where devices can reach each other. The host runs the bots. Human racers simulate their own movement, hits and elapsed times.
+
+## Conditions and settings
+
+**Conditions** switches between clear midday, golden hour, snowfall and night with floodlights and aurora. The **Settings** page also holds:
+
+- **Graphics**: Performance reduces the crowd, forest, shadows and snowfall for standalone headsets.
+- **Aim assist**: steadies the rifle and gently pulls it toward your nearest standing target. Off by default.
+- **Turning** and **Comfort vignette**: snap or smooth turning, and an optional darkened edge while moving in VR.
+- **Volume**, **Music** and **Crowd** levels.
+
+Settings are kept in `user://biathlon_settings.cfg`. **How to play** in the menu lists the controls for your current input.
 
 ## Breath and cold air
 
@@ -25,30 +44,32 @@ Microphone use is off by default. Audio is analyzed in memory on your device. It
 
 Choose **Practice** or press **3** while offline. You start on your mat with poles down. Draw and load the rifle. Use **P** or **X on the left controller** to switch between a resting pulse and the simulated effort of arriving from the track. Five shots form a set. Use the same button after the last shot to start the next set with the other target size. Your sight settings carry over between sets.
 
-The small chart overlays shots relative to each target center. The middle ring marks the target radius. Mint dots are hits, orange dots are misses and a white ring marks the newest shot. Off-chart shots stay at the edge. Practice does not affect race records.
+The small chart overlays shots relative to each target center. The middle ring marks the target radius. Mint dots are hits, orange dots are misses and a white ring marks the newest shot. Off-chart shots stay at the edge. Fire once the set is over, with a click or the right trigger, to change the wind for the next set. Practice does not affect race records.
 
 ## Pacing
 
-The blue circuit climbs about 6 m before descending to the range. Aim for roughly one complete stroke per second. Alternating your weight from side to side during timed pushes earns a small bonus. The HUD shows energy, signed grade and strokes per minute. **Sync** indicates a consistent rhythm. Coast to recover or follow within roughly 1–5 m behind a racer on the same loop to **Draft**. An all-out effort raises your pulse and makes it harder to steady the rifle.
+The blue circuit is 400 m long. It leaves the arch past the penalty loop, climbs through the forest to a hairpin in the east, follows a long back leg to the summit about 7 m above the range, then twists down past the grandstands into the stadium. Its character is modelled on the biathlon trails at Antholz in South Tyrol, at a fraction of their size. Aim for roughly one complete stroke per second. Alternating your weight from side to side during timed pushes earns a small bonus. The HUD shows energy, signed grade and strokes per minute. **Sync** indicates a consistent rhythm. Coast to recover or follow within roughly 1–5 m behind a racer on the same loop to **Draft**. An all-out effort raises your pulse and makes it harder to steady the rifle, so ease off over the last 50 m before the range. Tuck on the descent to cut drag: crouch with your hands at your chest in VR, or hold **S** on desktop. Turning hard across the trail scrubs off speed.
 
 Range wind gusts lift and turn the flags. A supported rifle and smaller prone stance motion reduce wobble. Check the impact feedback, adjust the rear sight and watch for other players changing its settings. The finish board separates skiing, range and penalty times. Later races show the difference from your personal best at each lap split.
 
 ## Racing
 
-1. Follow the blue 250 m course. Look where you want to ski. Sweep both hands back and down together, then recover forward. Longer, better synchronized strokes add more speed, and faster repetition offsets drag. Effort raises your heart rate and rifle sway.
-2. At the arch, walk to your highlighted numbered mat and put down both poles. Draw the rifle, insert a five-round magazine, then pull and close the bolt before each shot.
+1. Follow the blue 400 m course. Look where you want to ski. Sweep both hands back and down together, then recover forward. Longer, better synchronized strokes add more speed, and faster repetition offsets drag. Effort raises your heart rate and rifle sway.
+2. You glide to a stop beside the range, just before your highlighted numbered mat. Walk to it and put down both poles. Draw the rifle, insert a five-round magazine, then pull and close the bolt before each shot.
 3. Align the rear aperture and front ring around a black target. Wind flags show crosswind. Each stage alternates between smaller prone and larger standing targets. Physical posture is optional. Only your own bank scores.
-4. After five shots the rifle stows automatically. Collect your poles where they landed and return to the arch. Ski one orange 75 m loop for every target left black, including on the last lap. The clock runs through shooting, retrieval and penalties.
-5. The finish board ranks completed times. Circuit records are saved separately in `user://biathlon_circuit_times.cfg`.
+4. After five shots the rifle stows automatically. Collect your poles where they landed, step back onto the trail and ski on through the arch. Ski one orange 75 m loop for every target left black, then start the next lap. The last lap passes the range and ends under the arch. The clock runs through shooting, retrieval and penalties.
+5. The finish board ranks completed times. Circuit records are saved separately in `user://biathlon_circuit_times.cfg`. Bests from the shorter 250 m course of version 0.1 stay in the file but are not compared.
 
 ## Controls
 
 | Action | OpenXR | Desktop |
 | --- | --- | --- |
-| Menu | Point right hand and press trigger | Click or use 1 / 2 for race, B for bots, H / J to host or join |
+| Menu | Point right hand and press trigger | Click or use 1 / 2 / 4 for race, B for bots, H / J to host or join |
 | Breath microphone | Select Breath mic in menu, click left stick to disable | N |
 | Practice | Select Practice, left X changes pulse or starts next set | 3, then P |
-| Ski and steer | Double pole and look, optional right stick snap turn | Hold W or tap Space, steer with mouse |
+| Menu navigation | Point and press trigger | Arrow keys and Enter, Escape to go back |
+| Tuck on descents | Crouch with hands at chest | Hold S or Ctrl |
+| Ski and steer | Double pole and look, right stick to turn | Hold W or tap Space, steer with mouse |
 | Walk at range | Left stick or room-scale movement | WASD |
 | Place / recover pole pair | Left X | P |
 | Draw rifle | Right grip behind right shoulder | G |
@@ -62,15 +83,15 @@ Range wind gusts lift and turn the flags. A supported rifle and smaller prone st
 | Throw nearby dropped poles | Right B | X, Shift reverses sideways direction |
 | Cycle foveation | Right A | F |
 | Return to menu / leave LAN | Left Y or Menu | M |
-| Restart offline / release mouse | — | R / Escape |
+| Pause offline / restart offline | — | Escape / R |
 
 Interference targets the nearest eligible rival. A tackle briefly slows a skier. A slap deflects the rifle momentarily. Sight changes persist until corrected or the race restarts. Thrown poles stay inside the walkable area. Bots can be targeted and recover their poles, but do not initiate interference.
 
 ## Graphics and profiling
 
-The alpine environment uses vertex-colored terrain, culled groups of instanced trees, and a mipmapped trail surface. Each skier uses one articulated mesh. The menu and race display redraw their textures when the content changes. Directional shadows cover the nearest 36 m.
+The alpine environment uses vertex-colored terrain, culled groups of instanced trees, and a mipmapped trail surface. Each skier uses one articulated mesh. The menu and race display redraw their textures when the content changes. Directional shadows cover the nearest 32 m. The layout was drawn by hand with the Antholz trails on [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors) as a reference.
 
-Run the desktop benchmark with the same renderer, resolution, and hardware for comparisons. It samples a six-skier grid for 150 frames and a scripted lap for 1,500 frames. Add `--capture` after `--lap` for menu, grid, range, breath, practice and sample result PNGs in the OS cache directory. Use a headset for stereo performance measurements.
+Run the desktop benchmark with the same renderer, resolution, and hardware for comparisons. It samples a six-skier grid for 150 frames and a scripted lap for 2,150 frames. Add `--capture` after `--lap` for menu, grid, range, breath, practice and sample result PNGs in the OS cache directory. Use a headset for stereo performance measurements.
 
 ```bash
 godot --xr-mode off --disable-vsync --resolution 1280x720 --script res://tests/render_profile.gd -- --lap
@@ -107,7 +128,7 @@ With Godot 4.8 and its export templates installed:
 ```bash
 # Import project & run automated headless smoke test
 godot --headless --import --quit
-for suite in smoke course ski_motion breath rifle race training; do
+for suite in audio bot_race breath course gameplay race rifle ski_motion smoke training ui; do
   godot --headless --xr-mode off --script "res://tests/${suite}_test.gd"
 done
 

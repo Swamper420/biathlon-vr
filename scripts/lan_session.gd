@@ -9,8 +9,9 @@ signal disconnected
 const MAX_RACERS := 6
 const GAME_PORT := 28502
 const DISCOVERY_PORT := 28501
-const QUERY := "BiathlonVR/1?"
-const OFFER := "BiathlonVR/1!"
+const QUERY := "BiathlonVR/3?"
+const OFFER := "BiathlonVR/3!"
+const Rules := preload("res://scripts/race_rules.gd")
 const ACTIONS := ["tackle", "throw", "slap", "windage", "elevation"]
 
 var status := "Offline"
@@ -20,6 +21,8 @@ var local_id := 1
 var ids: Array = [1]
 var busy := false
 var states := {}
+## What the host chose for this race besides its format: "seed" and "names".
+var details := {}
 
 var _socket := PacketPeerUDP.new()
 var _peer: ENetMultiplayerPeer
@@ -97,6 +100,7 @@ func leave() -> void:
 	local_id = 1
 	ids = [1]
 	states.clear()
+	details = {}
 	status = "Offline"
 	_socket.close()
 
@@ -169,28 +173,36 @@ func _roster(players: Array) -> void:
 	ids = players
 
 
-func start_race(mode: String, bots: int) -> void:
-	if not is_host or _racing or mode not in ["sprint", "individual"]:
+func start_race(mode: String, bots: int, extra: Dictionary = {}) -> void:
+	if not is_host or _racing or not Rules.STAGES.has(mode):
 		return
 	_peer.refuse_new_connections = true
 	_socket.close()
-	_start.rpc(mode, clampi(bots, 0, MAX_RACERS - ids.size()), ids)
+	_start.rpc(mode, clampi(bots, 0, MAX_RACERS - ids.size()), ids, extra)
 
 
 @rpc("authority", "call_local", "reliable")
-func _start(mode: String, bots: int, players: Array) -> void:
+func _start(mode: String, bots: int, players: Array, extra: Dictionary) -> void:
+	if not Rules.STAGES.has(mode) or local_id not in players or players.size() > MAX_RACERS:
+		return
+	details = extra
+	states.clear()
 	ids = players
-	_bot_count = bots
+	_bot_count = clampi(bots, 0, MAX_RACERS - players.size())
 	_racing = true
 	status = "Racing"
-	race_started.emit(mode, bots, ids.duplicate())
+	race_started.emit(mode, _bot_count, ids.duplicate())
+
+
+## True when the next publish() will go out, 20 times a second.
+func due() -> bool:
+	return _racing and ids.size() > 1 and Time.get_ticks_msec() >= _next_send
 
 
 func publish(state: Dictionary) -> void:
-	var now := Time.get_ticks_msec()
-	if not _racing or now < _next_send or ids.size() < 2:
+	if not due():
 		return
-	_next_send = now + 50
+	_next_send = Time.get_ticks_msec() + 50
 	_snapshot.rpc(state)
 
 

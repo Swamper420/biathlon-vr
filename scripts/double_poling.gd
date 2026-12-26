@@ -8,6 +8,7 @@ const FULL_SWEEP := 0.74
 const MIN_SPEED := 0.18
 const MAX_SPEED := 9.0
 const REST_TIME := 0.10
+const DROPOUT := 0.25
 
 var _previous_left: Vector3
 var _previous_right: Vector3
@@ -20,9 +21,11 @@ var _armed := true
 var _last_plant := Vector3.ZERO
 var _has_plant := false
 var _side := 0.0
+var _lost := 0.0
 
 
 func reset() -> void:
+	_lost = 0.0
 	_tracking = false
 	_sweep = 0.0
 	_travel = 0.0
@@ -31,6 +34,15 @@ func reset() -> void:
 	_armed = true
 	_has_plant = false
 	_side = 0.0
+
+
+## A controller left the cameras' view. Keep the unfinished sweep through a
+## short dropout, but never count the jump to where the hand reappears.
+func lose(delta: float) -> void:
+	_tracking = false
+	_lost += delta
+	if _lost > DROPOUT:
+		reset()
 
 
 func sample(left: Vector3, right: Vector3, head: Transform3D, delta: float) -> float:
@@ -43,6 +55,7 @@ func sample(left: Vector3, right: Vector3, head: Transform3D, delta: float) -> f
 	_previous_right = right
 	if not _tracking:
 		_tracking = true
+		_lost = 0.0
 		return 0.0
 	if maxf(dl.length(), dr.length()) > MAX_SPEED * delta:
 		reset()

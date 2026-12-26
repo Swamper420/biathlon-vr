@@ -6,6 +6,7 @@ const MAX_SPEED := 11.5
 const AUTO_INTERVAL := 0.96
 const MIN_INTERVAL := 0.32
 const RHYTHM_TIMEOUT := 1.65
+const DRAFT_SAVING := 0.32
 
 var stamina := 100.0
 var grade := 0.0
@@ -31,10 +32,17 @@ func rest(delta: float) -> void:
 
 
 static func grade_at(progress: float, penalty: bool = false) -> float:
-	# Signed percent grade. The climb and descent cancel over a circuit.
-	var length := BiathlonCourse.PENALTY_DISTANCE if penalty else BiathlonCourse.LAP_DISTANCE
-	var phase := TAU * progress / length
-	return 2.5 * sin(phase) if penalty else 7.5 * sin(phase) - 2.5 * sin(2.0 * phase)
+	return CoursePath.grade(progress, penalty)
+
+
+## The inside of a bend is shorter. Centerline metres gained per metre skied.
+static func line_gain(progress: float, lateral: float, penalty: bool = false) -> float:
+	return clampf(1 / (1 - CoursePath.curve(progress, penalty) * lateral), 0.85, 1.2)
+
+
+## Seconds since the last stroke landed.
+func coasting() -> float:
+	return _elapsed
 
 
 func auto_ready() -> bool:
@@ -67,10 +75,14 @@ func stroke(intensity: float, automatic: bool = false) -> Vector2:
 	return Vector2(impulse, 7.5 * effort + 2.0 * (1.0 - reserve))
 
 
-func glide(speed: float, delta: float, progress: float, penalty: bool, forward: float = 1.0) -> float:
+## tuck, edging and shelter run from 0 to 1. A low tuck keeps most of the speed
+## of a descent while the arms rest. Pointing the skis across the direction of
+## travel scrubs speed, and another skier's slipstream cuts air resistance.
+func glide(speed: float, delta: float, progress: float, penalty: bool, forward: float = 1.0,
+		tuck: float = 0.0, edging: float = 0.0, shelter: float = 0.0) -> float:
 	grade = grade_at(progress, penalty) * clampf(forward, -1.0, 1.0)
 	var coast := maxf(0.0, _elapsed + delta - maxf(_elapsed, 0.85))
-	stamina = minf(100.0, stamina + 1.9 * delta + 3.3 * coast)
+	stamina = minf(100.0, stamina + (1.9 + shelter) * delta + (3.3 + 2.5 * tuck) * coast)
 	_elapsed += delta
 	if _elapsed >= RHYTHM_TIMEOUT:
 		cadence = 0.0
@@ -78,6 +90,8 @@ func glide(speed: float, delta: float, progress: float, penalty: bool, forward: 
 
 	# Quadratic air resistance and nearly constant ski friction. Ease the
 	# slope force in from standstill so a resting skier stays put.
-	var drag := 0.39 + 0.024 * speed * speed
+	var air := 0.024 * (1.0 - 0.75 * tuck) * (1.0 - DRAFT_SAVING * shelter)
+	var carve := 2.6 * smoothstep(0.24, 0.95, edging) * minf(1.0, speed * 0.4)
+	var drag := 0.39 * (1.0 - 0.35 * tuck) + air * speed * speed + carve
 	var gravity := 9.81 * grade * 0.01 * minf(1.0, speed)
 	return clampf(speed - (drag + gravity) * delta, 0.0, MAX_SPEED)

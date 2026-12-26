@@ -24,12 +24,15 @@ func _key(code: Key) -> void:
 
 
 func _loop() -> void:
-	for i in 300:
-		game._camera.rotation.y = -PI/2 - TAU * game.ski_progress / game._length()
+	var start := game.ski_progress
+	for i in 500:
+		var ahead := game._course.track_direction(game.ski_progress,game.on_loop())
+		game._camera.rotation.y = atan2(-ahead.x,-ahead.z)
 		game.ski_velocity = 10
 		game._ski(.1)
-		if game.state != game.GameState.SKIING or game.ski_progress == 0:
+		if game.state != game.GameState.SKIING or game.ski_progress < start:
 			return
+		start = game.ski_progress
 	_check(false,"Loop never ended")
 
 
@@ -48,9 +51,11 @@ func _run() -> void:
 	for lap in [1,2]:
 		_loop()
 		_check(game.current_lap == lap and game.state == game.GameState.SHOOTING,"Track leads to range")
+		var mat := game._course.lane_position(game.lane)
+		_check(game._feet().x < mat.x and mat.x-game._feet().x < 7,"Stops just before the own mat")
 		_key(KEY_P)
 		_key(KEY_G)
-		_check(not game.poles_down and not game._rifle.drawn,"Cannot drop or draw at arch")
+		_check(not game.poles_down and not game._rifle.drawn,"Cannot drop or draw on the trail")
 		game.position = game._course.lane_position(game.lane)
 		_key(KEY_G)
 		_check(not game._rifle.drawn,"Cannot draw with poles")
@@ -77,11 +82,18 @@ func _run() -> void:
 		_check(game.poles_down,"Must retrieve displaced poles")
 		game.position = game.poles
 		_key(KEY_P)
-		game.position = game._course.START
+		game.position = mat+Vector3(1.5,0,5)
+		var before := game._feet()
 		game._walk(.01)
-		_check(game.penalties == 1 and game.state == game.GameState.SKIING,"Depart onto penalty course")
+		_check(game.penalties == 1 and game.state == game.GameState.SKIING and not game.on_loop(),"Ski on from the mat")
+		_check(game._feet().distance_to(before) < .1 and game.ski_progress > game._course.stop_at(game.lane),"Joins the trail where the player stands, further along")
 		_loop()
-	_check(game.state == game.GameState.FINISHED and game.total_hits == 8,"Finish after final loop")
+		_check(game.on_loop() and game.ski_progress < 1,"The arch leads onto the penalty loop")
+		_loop()
+		_check(game.current_lap == lap+1 and game.penalties == 0,"The loop ends at the arch and the next lap begins")
+	_loop()
+	_check(game.state == game.GameState.FINISHED and game.total_hits == 8,"The last lap passes the range and ends at the finish")
+	_check(game.logbook.rows.size() == 3 and game.logbook.rows[2].range == 0 and game.logbook.rows[2].hits == -1,"The last lap is all skiing")
 	for i in 2000:
 		game._process(.2)
 		if game.field.results.size() == 2:
