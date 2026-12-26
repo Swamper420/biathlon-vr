@@ -191,7 +191,7 @@ func _pause() -> void:
 	game._process(.1)
 	_press(KEY_ESCAPE)
 	var before := [game.race_time,game.heart_rate_bpm,game.field.elapsed]
-	_check(game.paused and game._hud.content.splash.title == "PAUSED","Escape pauses a solo race")
+	_check(game.paused and game._menu_root.visible and game._menu_root.pages.page == "pause","Escape pauses a solo race")
 	game._process(2)
 	_press(KEY_P)
 	game.simulate_ski_push()
@@ -199,13 +199,19 @@ func _pause() -> void:
 	_press(KEY_ESCAPE)
 	game._process(.1)
 	_check(not game.paused and game.race_time > before[0],"Escape resumes")
-	_press(KEY_ESCAPE)
 	_press(KEY_M)
-	_check(not game.paused and game.state == game.GameState.MENU,"Menu leaves the pause behind")
+	_check(game.paused and game.state == game.GameState.SKIING,"The menu key does not end the race")
+	game._on_menu_action("settings")
+	game._on_menu_action("back")
+	_check(game._menu_root.pages.page == "pause","Settings lead back to the race menu")
+	game._on_menu_action("quit")
+	_check(not game.paused and not game.menu_open and game.state == game.GameState.MENU,"Leave ends the race")
+	game.start_race()
 	game.lan.connected = true
-	game.state = game.GameState.SKIING
-	game._pause(true)
-	_check(not game.paused,"A LAN race never pauses")
+	game.open_menu()
+	before = [game.race_time,game.heart_rate_bpm,game.field.elapsed]
+	game._process(.1)
+	_check(game.menu_open and not game.paused and game.race_time > before[0] and game._menu_root.is_locked("restart"),"A LAN race runs on behind the menu")
 	game.lan.connected = false
 	game.return_to_menu()
 

@@ -16,6 +16,9 @@ const OPTIONS := {
 	"music": ["Music", ["0%", "25%", "50%", "75%", "100%"], 2],
 	"crowd": ["Crowd", ["0%", "25%", "50%", "75%", "100%"], 3],
 }
+## Body height in centimetres. Zero trusts the headset.
+const HEIGHTS := Vector2i(120, 215)
+const CROWN := .11 # metres from the eyes to the top of the head
 static var values := {}
 static var _persistent := false
 
@@ -32,6 +35,19 @@ static func label(key: String) -> String:
 	return OPTIONS[key][1][value(key)]
 
 
+static func height() -> int:
+	return values.get("height", 0)
+
+
+static func set_height(centimetres: int) -> void:
+	values.height = clampi(centimetres, HEIGHTS.x, HEIGHTS.y) if centimetres > 0 else 0
+	save_file()
+
+
+static func eye_height() -> float:
+	return height() * .01 - CROWN
+
+
 static func cycle(key: String, step := 1) -> void:
 	values[key] = posmod(value(key) + step, OPTIONS[key][1].size())
 	save_file()
@@ -46,6 +62,9 @@ static func load_file() -> void:
 		var stored: Variant = file.get_value("settings", key, OPTIONS[key][2])
 		if stored is int:
 			values[key] = clampi(stored, 0, OPTIONS[key][1].size() - 1)
+	var tall: Variant = file.get_value("settings", "height", 0)
+	if tall is int and tall > 0:
+		values.height = clampi(tall, HEIGHTS.x, HEIGHTS.y)
 
 
 static func save_file() -> void:
@@ -54,4 +73,5 @@ static func save_file() -> void:
 	var file := ConfigFile.new()
 	for key: String in OPTIONS:
 		file.set_value("settings", key, value(key))
+	file.set_value("settings", "height", height())
 	file.save(PATH)

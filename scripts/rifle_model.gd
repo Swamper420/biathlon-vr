@@ -322,12 +322,29 @@ func _moving() -> void:
 		forge.box(_at(Vector3.ZERO), Vector3(.010, .0034, .0034) if front else Vector3(.0034, .010, .0034), .0008)
 	for i in SPARES + 1:
 		forge.bone = BONES.find("magazine") + i
-		forge.paint(Color("76838f"), .85, .30)
-		forge.box(_at(Vector3(0, .004, 0)), Vector3(.0175, .072, .044), .0025)
-		forge.paint(RUBBER, .2, .6)
-		for side in [-1, 1]:
-			forge.box(_at(Vector3(side * .0087, .006, .004)), Vector3(.0010, .044, .005), .0004)
-		forge.paint(GOLD if i % 2 == 0 else MINT, .1, .5)
-		forge.box(_at(Vector3(0, -.035, 0)), Vector3(.0215, .010, .050), .003)
+		_cartridge_box(GOLD if i % 2 == 0 else MINT, true)
+
+
+func _cartridge_box(base: Color, full: bool) -> void:
+	forge.paint(Color("76838f"), .85, .30)
+	forge.box(_at(Vector3(0, .004, 0)), Vector3(.0175, .072, .044), .0025)
+	forge.paint(RUBBER, .2, .6)
+	for side in [-1, 1]:
+		forge.box(_at(Vector3(side * .0087, .006, .004)), Vector3(.0010, .044, .005), .0004)
+	forge.paint(base, .1, .5)
+	forge.box(_at(Vector3(0, -.035, 0)), Vector3(.0215, .010, .050), .003)
+	if full:
 		forge.paint(Color("e8bd5a"), .9, .25)
 		forge.lathe(_at(Vector3(0, .0425, .014)), PackedVector2Array([Vector2(0, .0030), Vector2(.020, .0030), Vector2(.026, .0012)]), 8)
+
+
+## An empty magazine on its own, for the one that lands on the mat.
+static func magazine() -> MeshInstance3D:
+	var model := new()
+	model._cartridge_box(GOLD, false)
+	var node := MeshInstance3D.new()
+	node.mesh = model.forge.commit(false)
+	node.material_override = finish()
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.top_level = true
+	return node

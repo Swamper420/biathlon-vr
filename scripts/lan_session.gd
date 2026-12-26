@@ -9,10 +9,10 @@ signal disconnected
 const MAX_RACERS := 6
 const GAME_PORT := 28502
 const DISCOVERY_PORT := 28501
-const QUERY := "BiathlonVR/3?"
-const OFFER := "BiathlonVR/3!"
+const QUERY := "BiathlonVR/4?"
+const OFFER := "BiathlonVR/4!"
 const Rules := preload("res://scripts/race_rules.gd")
-const ACTIONS := ["tackle", "throw", "slap", "windage", "elevation"]
+const ACTIONS := ["tackle", "throw", "slap", "windage", "elevation", "shoot"]
 
 var status := "Offline"
 var is_host := false

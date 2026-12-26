@@ -84,7 +84,7 @@ jobs:
 
       - name: Run headless game tests
         run: |
-          for suite in audio bot_race breath course gameplay race rifle ski_motion smoke training ui; do
+          for suite in audio bot_race breath course gameplay mischief race rifle ski_motion smoke training ui; do
             ~/.cache/godot-ci/godot --headless --xr-mode off --script "res://tests/${suite}_test.gd"
           done
 

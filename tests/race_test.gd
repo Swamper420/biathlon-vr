@@ -62,6 +62,9 @@ func _run() -> void:
 		_key(KEY_P)
 		_key(KEY_G)
 		_key(KEY_L)
+		if lap == 2:
+			_check(game._rifle.ammo_in_mag == 0 and not game._rifle.seated,"The old magazine comes out first")
+			_key(KEY_L)
 		_check(game._rifle.ammo_in_mag == 5,"Load on mat")
 		game.heart_rate_bpm = 72
 		for i in 5:
@@ -77,7 +80,7 @@ func _run() -> void:
 					break
 				await physics_frame
 		_check(game.stage_done and game.penalties == 1,"Duplicate hit incurs one loop")
-		game._affected("throw",Vector3(3,0,4),1)
+		game._affected("throw",{"landing": Vector3(3,0,4)},-1)
 		_key(KEY_P)
 		_check(game.poles_down,"Must retrieve displaced poles")
 		game.position = game.poles

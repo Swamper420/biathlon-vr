@@ -17,7 +17,7 @@ Cycle **Bots** before starting to fill up to six places including humans. Zero b
 
 Races begin with a 3-2-1 countdown. Push right after GO for a small boost. Pushing early costs you a moment.
 
-For multiplayer, one player selects **Host LAN**. Everyone else selects **Join LAN** on the same local network. The game searches for the first open host for six seconds. Wait for the player count, then the host chooses a race. The grid closes at the start. Returning to the menu disconnects you. The host should stay on the results screen until everyone finishes.
+For multiplayer, one player selects **Host LAN**. Everyone else selects **Join LAN** on the same local network. The game searches for the first open host for six seconds. Wait for the player count, then the host chooses a race. The grid closes at the start. Every player needs the same version of the game. Leaving to the main menu disconnects you. The host should stay on the results screen until everyone finishes.
 
 Discovery uses IPv4 UDP broadcast on port 28501. Gameplay uses ENet on UDP 28502. Allow both through the local firewall and use a trusted network where devices can reach each other. The host runs the bots. Human racers simulate their own movement, hits and elapsed times.
 
@@ -29,6 +29,7 @@ Discovery uses IPv4 UDP broadcast on port 28501. Gameplay uses ENet on UDP 28502
 - **Aim assist**: steadies the rifle and gently pulls it toward your nearest standing target. Off by default.
 - **Turning** and **Comfort vignette**: snap or smooth turning, and an optional darkened edge while moving in VR.
 - **Volume**, **Music** and **Crowd** levels.
+- **Your height**: set your real height in centimetres and the game puts your eyes at that level, also when you play seated or the headset's floor is off. Stand or sit upright when you first set it and when you start a race. *Automatic* trusts the headset. Hold + or − to change it quickly.
 
 Settings are kept in `user://biathlon_settings.cfg`. **How to play** in the menu lists the controls for your current input.
 
@@ -73,19 +74,27 @@ Range wind gusts lift and turn the flags. A supported rifle and smaller prone st
 | Walk at range | Left stick or room-scale movement | WASD |
 | Place / recover pole pair | Left X | P |
 | Draw rifle | Right grip behind right shoulder | G |
-| Load magazine | Hold left grip at left hip, bring magazine under receiver | L |
+| Take out the old magazine | Left grip on the magazine under the receiver, pull down, let go | L |
+| Load magazine | Left grip on a magazine in the right side of the stock, push it up into the well | L |
 | Cycle bolt | Left grip on gold handle, pull back 7 cm then push forward | B twice |
 | Aim and fire | Support fore-end with left hand, right trigger fires | Hold right mouse to brace, aim with mouse, left click to fire |
 | Adjust sights | Flick right stick | Arrow keys |
 | Tackle nearby skier | Left trigger on track | T |
-| Slap nearby rifle | Swipe left controller past rifle or press left trigger | T |
-| Change nearby rival's sights | Hold right stick in desired direction and tap left trigger | C for windage, V for elevation, Shift reverses |
-| Throw nearby dropped poles | Right B | X, Shift reverses sideways direction |
+| Slap nearby rifle | Hit it with a free hand, or left trigger | T |
+| Change nearby rival's sights | Grip a knob of their rear sight and twist: top for elevation, right side for windage | C for windage, V for elevation, Shift reverses |
+| Throw nearby dropped poles | Grip them, swing and let go, or right B | X, Shift reverses sideways direction |
+| Shoot a rival | Aim at them from your mat | Same |
 | Cycle foveation | Right A | F |
-| Return to menu / leave LAN | Left Y or Menu | M |
-| Pause offline / restart offline | — | Escape / R |
+| Race menu: continue, restart, settings, leave | Left Y or Menu | Escape or M |
+| Restart offline | In the race menu | R |
 
-Interference targets the nearest eligible rival. A tackle briefly slows a skier. A slap deflects the rifle momentarily. Sight changes persist until corrected or the race restarts. Thrown poles stay inside the walkable area. Bots can be targeted and recover their poles, but do not initiate interference.
+The race menu never ends anything until you choose **Leave to main menu**. It stops the clock offline. A LAN race goes on behind it.
+
+The magazine stays in the rifle after a stage. At your next visit to the range, take the empty one out before you load a full one from the stock.
+
+A bullet knocks a rival down for about two and a half seconds, on the mats or out on the trail behind you, but the round is spent and the target still costs a loop. A slapped rifle swings the way you hit it and settles within a second. Sight changes persist until corrected or the race restarts. The owner of stolen poles can take them back by catching up with the thief and pressing the pole button. Thrown poles stay inside the walkable area. A tackle briefly slows a skier. Bots can be targeted and recover their poles, but do not initiate interference.
+
+In VR, planting a pole between your own skis while moving makes you tumble. So keep the tips outside your skis.
 
 ## Graphics and profiling
 
@@ -128,7 +137,7 @@ With Godot 4.8 and its export templates installed:
 ```bash
 # Import project & run automated headless smoke test
 godot --headless --import --quit
-for suite in audio bot_race breath course gameplay race rifle ski_motion smoke training ui; do
+for suite in audio bot_race breath course gameplay mischief race rifle ski_motion smoke training ui; do
   godot --headless --xr-mode off --script "res://tests/${suite}_test.gd"
 done
 

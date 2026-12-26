@@ -86,6 +86,26 @@ func _run() -> void:
 	if not await _wait("Sight and pole changes replicated",func():
 		return host._rifle.windage == 4 and host._rifle.elevation == 4 and guest.field.racers[1].poles.z > 3):
 		return
+	# Pick the host's poles up, carry them and throw them somewhere else.
+	var thief := guest.lan.local_id
+	guest.position += host.poles-guest._feet()
+	guest.mischief.victim = 1
+	guest.mischief.loot = Transform3D(Basis.IDENTITY,host.poles+Vector3.UP)
+	if not await _wait("Host sees who holds the poles",func(): return host.field.thief_of(1) == thief):
+		return
+	guest.field.act(1,"throw",{"landing": Vector3(-6,0,2)})
+	guest.mischief.victim = 0
+	if not await _wait("They land where they were thrown",func(): return host.poles.distance_to(Vector3(-6,0,2)) < .01 and host.field.thief_of(1) == 0):
+		return
+	guest.field.act(1,"shoot",{})
+	if not await _wait("A shot host goes down for everyone",func(): return host.fallen > 0 and guest.field.racers[1].fallen):
+		return
+	guest.open_menu()
+	await create_timer(.2).timeout
+	if guest.paused or not guest.lan.connected or host.field.racers.size() < 6:
+		push_error("The race menu must not end or stop a LAN race")
+		quit(1)
+		return
 	host.return_to_menu()
 	if not await _wait("Host exit ends race",func(): return guest.state == guest.GameState.MENU):
 		return

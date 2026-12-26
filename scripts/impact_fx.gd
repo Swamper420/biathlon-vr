@@ -37,7 +37,7 @@ func _ready() -> void:
 	_pool.material_override = _material
 	_pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Instance bases carry data, so their bounds mean nothing.
-	_pool.custom_aabb = AABB(Vector3(-40, -5, -60), Vector3(80, 25, 80))
+	_pool.custom_aabb = AABB(Vector3(-170, -5, -170), Vector3(340, 40, 340))
 	add_child(_pool)
 	clear()
 
@@ -84,6 +84,11 @@ func impact(pos: Vector3, hit: bool) -> void:
 		_metal(pos)
 	elif pos.y < WALL_TOP:
 		_snow(pos)
+
+
+## Snow off a skier who goes down, anywhere on the course.
+func burst(pos: Vector3) -> void:
+	_snow(pos)
 
 
 func _metal(pos: Vector3) -> void:

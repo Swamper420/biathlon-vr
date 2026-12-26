@@ -6,6 +6,7 @@ const Logbook = preload("res://scripts/race_log.gd")
 const Rules = preload("res://scripts/race_rules.gd")
 const Athletes = preload("res://scripts/athletes.gd")
 const Traffic = preload("res://scripts/race_traffic.gd")
+const Wobble = preload("res://scripts/wobble.gd")
 ## Easy, Normal, Hard. wait and chase bound the pace change that keeps bots
 ## near the humans. It is small enough that a mistake still costs places.
 const LEVELS := [
@@ -15,6 +16,9 @@ const LEVELS := [
 ]
 const STROLL := 2.7
 const EDGE := 3.7
+## Seconds on the snow after being shot, then seconds of mercy.
+const TUMBLE := 2.6
+const MERCY := 4.0
 
 var phase := Phase.TRACK
 var lane: int
@@ -26,7 +30,10 @@ var speed: float
 var pace := 0.0
 var delay := 0.0
 var shots := 0
-var slap := 0.0
+var swing := Wobble.new()
+var down_for := -MERCY
+## Where the racer holding this bot's poles stands, or null.
+var thief: Variant
 var lateral: float
 var heart := 78.0
 var energy := 1.0
@@ -51,23 +58,31 @@ func _init(course: BiathlonCourse, slot: int, offset: float, title := "", mode :
 	_line = _athlete.line
 	speed = _level.pace * _athlete.pace * _rng.randf_range(.985,1.015)
 	snapshot = {"pos": course.track_position(0, lateral), "yaw": -PI/2,
-		"ski": true, "down": false, "prone": false,
+		"ski": true, "down": false, "prone": false, "fallen": false,
 		"poles": Vector3.ZERO, "gun": Transform3D.IDENTITY, "drawn": false,
 		"sights": Vector2i.ZERO, "hits": 0, "time": 0.0, "lap": 1, "progress": 0.0}
 
 
-func interfere(action: String, landing: Vector3, direction: int) -> void:
+func interfere(action: String, what: Dictionary) -> void:
 	match action:
 		"throw":
-			snapshot.poles = landing
+			snapshot.poles = what.landing
 		"tackle":
 			delay = 1.1
 			pace *= .22
 		"slap":
-			slap = direction * .21
+			swing.knock(what.twist)
 		"windage", "elevation":
-			var axis := Vector2i.RIGHT if action == "windage" else Vector2i.UP
-			snapshot.sights = (snapshot.sights + axis*direction*4).clampi(-20,20)
+			var axis := Vector2i(1,0) if action == "windage" else Vector2i(0,1)
+			snapshot.sights = (snapshot.sights + axis*what.clicks).clampi(-20,20)
+		"shoot":
+			if down_for > -MERCY:
+				return
+			down_for = TUMBLE
+			delay = maxf(0,delay) + TUMBLE
+			pace = 0
+			heart = minf(heart+12,186)
+			snapshot.fallen = true
 
 
 func _walk(point: Vector3, delta: float) -> bool:
@@ -80,12 +95,23 @@ func _walk(point: Vector3, delta: float) -> bool:
 	return snapshot.pos == point
 
 
+## Walk to the poles, or after whoever has them, and take them back.
+func _fetch(delta: float) -> bool:
+	if not thief is Vector3:
+		return _walk(snapshot.poles,delta)
+	var goal: Vector3 = thief*Vector3(1,0,1)
+	_walk(goal,delta)
+	return snapshot.pos.distance_to(goal) < 1.0
+
+
 ## human is the leading player's progress. racers and paces describe the trail.
 func tick(course: BiathlonCourse, delta: float, elapsed: float, laps: int, id := 0, racers := {}, paces := {}, human := 0.0) -> void:
 	if elapsed < _release:
 		return
+	down_for -= delta
+	snapshot.fallen = down_for > .7
 	if phase == Phase.SHOOT:
-		slap = move_toward(slap,0,.34*delta)
+		swing.step(delta)
 		_aim(course,elapsed)
 	if phase != Phase.TRACK:
 		heart = lerpf(heart,82,1-exp(-delta*.05))
@@ -111,7 +137,7 @@ func tick(course: BiathlonCourse, delta: float, elapsed: float, laps: int, id :=
 		Phase.SHOOT:
 			_shoot()
 		Phase.RECOVER:
-			if _walk(snapshot.poles,delta):
+			if _fetch(delta):
 				snapshot.down = false
 				phase = Phase.RETURN
 		Phase.RETURN:
@@ -211,7 +237,7 @@ func _shoot() -> void:
 	chance -= maxf(0,heart-128)*.0035 + snapshot.sights.length()*.055
 	if shots == 4 and snapshot.hits == 15:
 		chance -= .22*(1-_athlete.nerve)
-	if absf(slap) < .004 and _rng.randf() < chance:
+	if swing.angle.length() < .004 and _rng.randf() < chance:
 		snapshot.hits |= 1 << shots
 	else:
 		penalties += 1
@@ -231,7 +257,7 @@ func _aim(course: BiathlonCourse, elapsed: float) -> void:
 	var at := course.lane_position(lane) + grip
 	var bank := course.lane_position(lane) + Vector3((mini(shots,4)-2)*course.TARGET_SPACING,1.35,-course.RANGE_DISTANCE)
 	var sway := .0002*maxf(0,heart-80)*(.6 if snapshot.prone else 1.0)
-	var wander := Basis.from_euler(Vector3(sway*sin(elapsed*3.1+lane),slap+sway*sin(elapsed*2.2+lane*2),0))
+	var wander := Basis.from_euler(Vector3(swing.angle.x+sway*sin(elapsed*3.1+lane),swing.angle.y+sway*sin(elapsed*2.2+lane*2),0))
 	snapshot.gun = Transform3D(Basis.looking_at(bank-at)*wander,at)
 
 

@@ -4,7 +4,7 @@ extends Node3D
 
 signal fired(muzzle_pos: Vector3, direction: Vector3)
 signal cycled
-## A mechanical sound: "mag_in", "bolt_open" or "bolt_close".
+## A mechanical sound: "mag_in", "mag_out", "bolt_open" or "bolt_close".
 signal handled(sound: String)
 
 const MUZZLE_SPEED := 260.0
@@ -14,9 +14,14 @@ const MAG_WELL := Vector3(0, -0.055, -0.115)
 const REAR := Vector3(0, 0.094, 0.05)
 # Rear is higher than the front to zero the bore at the 50 m target bank.
 const FRONT := Vector3(0, 0.0908, -0.64)
+## How close the left hand must be to a magazine to take it.
+const MAG_REACH := 0.12
+## The empty magazine leaves the well after this much travel.
+const MAG_PULL := 0.045
 const CLICK := 0.0004 # radians, 2 cm at the targets
 const MAX_CLICKS := 20
 const Model := preload("res://scripts/rifle_model.gd")
+const Wobble := preload("res://scripts/wobble.gd")
 const MUZZLE := Vector3(0, 0.045, -0.70)
 const PORT := Vector3(0.022, 0.046, -0.055)
 const RECOIL_TIME := 0.18
@@ -37,7 +42,10 @@ var ammo_in_mag := 0 # Includes the chambered round.
 var action := Action.EMPTY
 var windage := 0
 var elevation := 0
+## Full magazines left in the stock.
 var spares := Model.SPARES
+## A magazine sits in the well. It stays there, empty, until it is taken out.
+var seated := false
 ## Targets of the shooter's own lane. Only read while the aim assist setting is on.
 var assist_targets: Array = []
 
@@ -52,11 +60,19 @@ var _bolt_tween: Tween
 var _magazine := Transform3D(Basis.IDENTITY, MAG_WELL)
 var _magazine_shown := false
 var _insert := 0.0 # Desktop magazine change, one to zero.
-var _carrying_mag := false
+var _remove := 0.0 # Desktop removal of the empty one.
+var _carrying_mag := false # A full one, on its way from the stock.
+var _pulling_mag := false # The empty one, still guided by the well.
+var _pull_start := 0.0
+var _carrying_empty := false
+var _left_grip := false
+var _loose: MeshInstance3D # The empty magazine after it was dropped.
+var _loose_speed := Vector3.ZERO
+var _loose_floor := 0.0
 var _moving_bolt := false
 var _bolt_start := 0.0
 var _stick_held := false
-var _slap_angle := 0.0
+var _swing := Wobble.new()
 var supported := false
 var _brace := false
 var _prone := false
@@ -109,6 +125,9 @@ func _ready() -> void:
 	_case = Model.casings(CASES)
 	add_child(_case)
 	_case.global_transform = Transform3D.IDENTITY
+	_loose = Model.magazine()
+	add_child(_loose)
+	_loose.hide()
 	for i in CASES:
 		_brass.append({"age": CASE_LIFE, "at": Vector3.ZERO, "speed": Vector3.ZERO, "basis": Basis.IDENTITY, "spin": Vector3.ZERO})
 	reset_stage(true)
@@ -123,9 +142,11 @@ func reset_stage(reset_sights := false) -> void:
 	action = Action.EMPTY
 	ammo_in_mag = 0
 	_carrying_mag = false
+	_pulling_mag = false
+	_carrying_empty = false
 	_moving_bolt = false
 	_stick_held = false
-	_slap_angle = 0
+	_swing.reset()
 	_recoil = 0
 	_climb = 10
 	_dry = 0
@@ -143,12 +164,16 @@ func reset_stage(reset_sights := false) -> void:
 	_trigger_step = 0
 	_draw = 0
 	_insert = 0
+	_remove = 0
 	_carry = Transform3D.IDENTITY
 	if _bolt_tween:
 		_bolt_tween.kill()
 	_flash.hide()
 	_visual_root.transform = Transform3D.IDENTITY
-	_magazine_shown = _magazine_shown and _stow > 0
+	if reset_sights:
+		seated = false
+		_loose.hide()
+	_magazine_shown = seated
 	_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
 	_bolt = BOLT
 	if reset_sights:
@@ -160,7 +185,7 @@ func reset_stage(reset_sights := false) -> void:
 	elif spares == 0:
 		spares = Model.SPARES
 	_place_cases()
-	set_process(_case.visible)
+	set_process(_case.visible or _falling())
 	_update_rear()
 
 
@@ -176,11 +201,13 @@ func _process(delta: float) -> void:
 	var rolling := _case.visible
 	if rolling:
 		_tumble(delta)
+	if _falling():
+		_fall(delta)
 	_dry = move_toward(_dry, 0, delta)
-	_slap_angle = move_toward(_slap_angle, 0, delta * 0.34)
+	_swing.step(delta)
 	if not _vr:
 		_trigger = move_toward(_trigger, 0, delta * 7.0)
-	if _slap_angle == 0 and _recoil == 0 and _dry == 0 and _trigger == 0 and not rolling:
+	if _swing.resting() and not _falling() and _recoil == 0 and _dry == 0 and _trigger == 0 and not rolling:
 		set_process(false)
 	_sync()
 
@@ -240,8 +267,44 @@ func _tumble(delta: float) -> void:
 	_place_cases()
 
 
+func _falling() -> bool:
+	return _loose.visible and _loose_speed != Vector3.ZERO
+
+
+# The empty magazine drops flat onto the mat and stays there.
+func _fall(delta: float) -> void:
+	_loose_speed.y -= 9.81 * delta
+	var pose := _loose.global_transform
+	pose.origin += _loose_speed * delta
+	if pose.origin.y <= _loose_floor:
+		_loose_speed = Vector3.ZERO
+		pose = Transform3D(Basis(Vector3.UP, pose.basis.get_euler().y) * Basis(Vector3.BACK, PI / 2), Vector3(pose.origin.x, _loose_floor, pose.origin.z))
+	else:
+		pose.basis = pose.basis * Basis(Vector3.BACK, 5.0 * delta)
+	_loose.global_transform = pose.orthonormalized()
+
+
+func _drop_empty(speed := Vector3.ZERO) -> void:
+	_carrying_empty = false
+	_magazine_shown = false
+	_loose.global_transform = (_visual_root.global_transform * _magazine).orthonormalized()
+	_loose_speed = speed + Vector3.DOWN * 0.2
+	_loose_floor = minf(0.072, _loose.global_position.y)
+	_loose.show()
+	set_process(true)
+
+
+## Take the empty magazine out of the well. A loaded one stays put.
+func _unseat() -> void:
+	if drawn and seated and action == Action.EMPTY:
+		seated = false
+		_dry = 0
+		handled.emit("mag_out")
+
+
 func _load() -> void:
-	if drawn and action == Action.EMPTY:
+	if drawn and action == Action.EMPTY and not seated:
+		seated = true
 		_carrying_mag = false
 		_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
 		_magazine_shown = true
@@ -357,13 +420,14 @@ func _sync() -> void:
 	var hidden := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, 0, -0.2))
 	_pose(8, _magazine if _magazine_shown else hidden)
 	for i in Model.SPARES:
-		_pose(9 + i, Model.spare(i) if i < spares else hidden)
+		_pose(9 + i, Model.spare(i) if i < spares - int(_carrying_mag) else hidden)
 
 
-func slap(side := 1.0) -> void:
+## Somebody's hand hits the rifle. twist is a turning speed from Wobble.turn().
+func slap(twist := Vector2(0, 2.6)) -> void:
 	if drawn:
 		set_process(true)
-		_slap_angle = clampf(side, -1.0, 1.0) * 0.21
+		_swing.knock(twist)
 
 
 func desktop_key(key: Key) -> void:
@@ -371,8 +435,16 @@ func desktop_key(key: Key) -> void:
 		KEY_G: drawn = true
 		KEY_L:
 			if drawn and action == Action.EMPTY:
-				_load()
-				_insert = 1
+				if seated:
+					_unseat()
+					_remove = 1
+				else:
+					if _remove > 0:
+						# Reaching for the next one already.
+						_remove = 0
+						_drop_empty()
+					_load()
+					_insert = 1
 		KEY_B: _cycle(true)
 		KEY_LEFT: adjust_sights(-1, 0)
 		KEY_RIGHT: adjust_sights(1, 0)
@@ -480,7 +552,7 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 		if enabled:
 			trigger_feedback(right.get_float("trigger"), right)
 			var previous := action
-			_handle_left(body, left.global_position, _grip(left))
+			_handle_left(left.global_position, _grip(left))
 			if previous != action and left.get_is_active():
 				var strength := 0.32 if action == Action.CHAMBERED else 0.18
 				left.trigger_haptic_pulse("haptic", 110, strength, 0.035, 0)
@@ -515,7 +587,7 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 		global_transform = camera.global_transform * Transform3D(_sway(bpm, false), Vector3.ZERO) * sight
 	if enabled and _assisted():
 		_magnetism()
-	rotate_object_local(Vector3.UP, _slap_angle)
+	global_basis = global_basis * _swing.basis()
 	_aim_pose = camera.global_transform.affine_inverse() * global_transform
 	_animate()
 
@@ -525,8 +597,17 @@ func _animate() -> void:
 	_draw = move_toward(_draw, 0, _dt / 0.40)
 	_flaps = move_toward(_flaps, 1, _dt / 0.26)
 	_insert = move_toward(_insert, 0, _dt * (1.75 if action == Action.CLOSED else 7.0))
+	var removing := _remove > 0
+	_remove = move_toward(_remove, 0, _dt * 2.6)
 	_carry = _low(LOW_READY, LOW_TURN, _draw * _draw * _draw)
-	if _insert > 0:
+	if removing:
+		# Straight down out of the well, then let go of.
+		var t := 1.0 - _remove
+		_magazine = Transform3D(Basis(Vector3.RIGHT, 0.2 * t), MAG_WELL + Vector3(-0.03 * t, -0.13 * smoothstep(0.15, 1.0, t), 0.02 * t))
+		_carry = _carry * _low(CANT, CANT_TURN, smoothstep(0.0, 0.35, t) - smoothstep(0.75, 1.0, t))
+		if _remove == 0:
+			_drop_empty(global_basis * Vector3(-0.5, -0.3, 0.1))
+	elif _insert > 0:
 		# Out of the rack, under the receiver, then pressed home.
 		var t := 1.0 - _insert
 		var rest := Model.spare(spares)
@@ -555,7 +636,6 @@ func _lower(camera: Camera3D) -> void:
 		_visual_root.global_transform = camera.global_transform * _aim_pose * _low(LOW_READY, LOW_TURN, t * t)
 		if _stow == 0:
 			_visual_root.transform = Transform3D.IDENTITY
-			_magazine_shown = false
 	# Only a headset can look back at its own shoulder.
 	_visual_root.visible = _vr or _stow > 0
 	_sync()
@@ -580,7 +660,7 @@ func trigger_value() -> float:
 
 ## What the hands are busy with: "magazine", "bolt" or nothing.
 func manipulating() -> String:
-	if _carrying_mag or _insert > 0:
+	if _carrying_mag or _pulling_mag or _carrying_empty or _insert > 0 or _remove > 0:
 		return "magazine"
 	if _moving_bolt or (not _vr and (action == Action.OPEN or (_bolt_tween and _bolt_tween.is_running()))):
 		return "bolt"
@@ -596,28 +676,30 @@ func _grip(controller: XRController3D) -> bool:
 	return controller.get_float("grip") > 0.55 or controller.is_button_pressed("grip_click")
 
 
-func _handle_left(body: Transform3D, hand: Vector3, grip: bool) -> void:
+func _handle_left(hand: Vector3, grip: bool) -> void:
 	var local := to_local(hand)
 	var reach := 0.22 if supported else 0.16
+	var closed := grip and not _left_grip
+	_left_grip = grip
 	supported = false
 	if not grip:
 		_moving_bolt = false
 		_bolt = BOLT + Vector3.BACK * (BOLT_TRAVEL if action == Action.OPEN else 0.0)
-		if _carrying_mag:
+		if _carrying_empty:
+			_drop_empty()
+		elif _carrying_mag:
+			# A full one goes back to its slot. There are none to waste.
 			_carrying_mag = false
-			_magazine_shown = false
+			_magazine_shown = seated
+		elif _pulling_mag:
+			_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
+		_pulling_mag = false
 	elif action == Action.EMPTY:
-		# Keep the magazine reachable above the mat for physically prone users.
-		var hip := body * Vector3(-0.2, -0.62, 0)
-		hip.y = maxf(hip.y, 0.10)
-		if hand.distance_to(hip) < 0.31:
-			_carrying_mag = true
-		if _carrying_mag:
-			_magazine_shown = true
-			_magazine = Transform3D(Basis.IDENTITY, local)
-			if local.distance_to(MAG_WELL) < 0.13:
-				_load()
-		return
+		if closed:
+			_take_magazine(local)
+		_move_magazine(local)
+		if _carrying_mag or _pulling_mag or _carrying_empty:
+			return
 	elif ammo_in_mag > 0 and action != Action.CHAMBERED:
 		if not _moving_bolt and local.distance_to(_bolt) < 0.135:
 			_moving_bolt = true
@@ -641,14 +723,54 @@ func _handle_left(body: Transform3D, hand: Vector3, grip: bool) -> void:
 			global_basis = Basis.looking_at(forward)
 
 
+## Whichever magazine the closing hand is nearest to: the old one in the well,
+## or the next full one in the right side of the fore-end.
+func _take_magazine(local: Vector3) -> void:
+	var well := local.distance_to(MAG_WELL + Vector3.DOWN * 0.03) if seated else INF
+	var rack := local.distance_to(Model.spare(spares - 1).origin) if spares > 0 else INF
+	if minf(well, rack) > MAG_REACH:
+		return
+	if well < rack:
+		_pulling_mag = true
+		_pull_start = local.y
+	elif not seated:
+		_carrying_mag = true
+		_magazine_shown = true
+
+
+func _move_magazine(local: Vector3) -> void:
+	if _pulling_mag:
+		# The well only lets it slide straight down.
+		var drop := maxf(0, _pull_start - local.y)
+		_magazine = Transform3D(Basis.IDENTITY, MAG_WELL + Vector3.DOWN * drop)
+		if drop > MAG_PULL:
+			_pulling_mag = false
+			_carrying_empty = true
+			_unseat()
+	elif _carrying_empty:
+		_magazine = Transform3D(Basis.IDENTITY, local)
+	elif _carrying_mag:
+		_magazine = Transform3D(Basis.IDENTITY, local)
+		var off := local - MAG_WELL
+		if Vector2(off.x, off.z).length() < 0.07 and off.y > -0.16 and off.y < 0.06:
+			# Lined up below the well. Push it home.
+			_magazine.origin = Vector3(MAG_WELL.x, minf(local.y, MAG_WELL.y), MAG_WELL.z)
+			if off.y > -0.022:
+				_load()
+
+
 func hint(vr: bool) -> String:
 	if not drawn:
 		return "Right grip behind shoulder" if vr else "[G] Draw rifle"
 	var warning := "Dry • " if _dry > 0 else ""
 	if action == Action.EMPTY:
-		if vr:
-			return warning + ("Insert below receiver" if _carrying_mag else "Left grip at left hip for magazine")
-		return warning + "[L] Load magazine"
+		if _carrying_mag:
+			return warning + "Push magazine up into the well"
+		if _carrying_empty:
+			return warning + "Let go of the empty magazine"
+		if seated:
+			return warning + ("Left grip on old magazine • pull it down" if vr else "[L] Take out old magazine")
+		return warning + ("Left grip on magazine in the stock" if vr else "[L] Load magazine from the stock")
 	var prompt := ""
 	if ammo_in_mag == 0:
 		prompt = "Empty"

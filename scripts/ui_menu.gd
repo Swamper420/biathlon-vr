@@ -5,7 +5,7 @@ const Kit = preload("res://scripts/ui_kit.gd")
 const SIZE := Vector2(1120,1000)
 const SCALE := .0027
 const PRESS_MS := 130
-const PAGES := ["main","settings","help"]
+const PAGES := ["main","settings","help","pause"]
 const RACES := {
 	"sprint": ["Sprint","3 laps  ·  10 shots","1",Kit.MINT],
 	"individual": ["Individual","5 laps  ·  20 shots","2",Kit.ORANGE],
@@ -27,6 +27,13 @@ const MAIN := {
 	"help": Rect2(570,888,510,84),
 }
 const BACK := Rect2(40,888,1040,84)
+## Over a running race. Leaving is last and apart from the rest.
+const PAUSE := {
+	"resume": Rect2(40,300,1040,130),
+	"restart": Rect2(40,450,1040,110),
+	"settings": Rect2(40,580,1040,110),
+	"quit": Rect2(40,830,1040,110),
+}
 const OPTION_ICONS := {"difficulty":"person","quality":"gear","aim_assist":"target","turning":"right",
 	"vignette":"target","master":"speaker","music":"speaker","crowd":"person"}
 const WEATHER := ["sun","dusk","snow","moon"]
@@ -34,15 +41,15 @@ const LEVELS := ["difficulty","quality","master","music","crowd"]
 ## Matches the controls table in README.md.
 const HELP_VR := [
 	["skis","Ski",["Sweep both hands back together","Look where you want to go, right stick turns","Crouch with hands to chest to tuck downhill"]],
-	["poles","At your mat",["Left stick walks, left X sets down poles","Right grip behind shoulder draws the rifle","Left grip at hip takes a magazine"]],
-	["target","Shoot",["Left hand on gold bolt: pull, then push","Left hand under the fore-end, right trigger","Flick right stick to adjust sights"]],
-	["flag","Finish",["Left X picks up poles, ski on past the arch","One orange loop per target missed","Left Y or Menu leaves the race"]],
+	["poles","At your mat",["Left stick walks, left X sets down poles","Right grip behind shoulder draws the rifle","Left grip pulls the old magazine down and out"]],
+	["target","Shoot",["Take a magazine from the stock, push it up","Gold bolt: pull, then push. Right trigger fires","Flick right stick to adjust sights"]],
+	["flag","Finish",["Left X picks up poles, ski on past the arch","One orange loop per target missed","Left Y or Menu opens the race menu"]],
 ]
 const HELP_DESKTOP := [
 	["skis","Ski",["Hold [W] or tap [Space], steer with the mouse","Hold [S] to tuck on the descent","[T] tackles a skier beside you"]],
-	["poles","At your mat",["[W] [A] [S] [D] walk, [P] sets down poles","[G] draws the rifle","[L] loads a magazine"]],
+	["poles","At your mat",["[W] [A] [S] [D] walk, [P] sets down poles","[G] draws the rifle","[L] takes the old magazine out, then loads"]],
 	["target","Shoot",["[B] twice cycles the bolt","Right mouse braces, left mouse fires","[←] [→] [↑] [↓] adjust the sights"]],
-	["flag","Finish",["[P] picks up poles, ski on past the arch","One orange loop per target missed","[Esc] pauses, [R] restarts, [M] opens this menu"]],
+	["flag","Finish",["[P] picks up poles, ski on past the arch","One orange loop per target missed","[Esc] or [M] opens the race menu, [R] restarts"]],
 ]
 var kit: Kit
 var page := "main"
@@ -56,13 +63,18 @@ static func rects(on_page: String) -> Dictionary:
 	match on_page:
 		"main": return MAIN
 		"help": return {"back": BACK}
+		"pause": return PAUSE
 	var result := {}
-	var rows := ceili(GameSettings.OPTIONS.size()*.5)
+	var rows := ceili((GameSettings.OPTIONS.size()+1)*.5)
 	var step := 688.0/rows
 	var i := 0
 	for id: String in GameSettings.OPTIONS:
 		result["opt_"+id] = Rect2(40+530*(i%2),186+step*(i/2),510,step-14)
 		i += 1
+	var slot := Rect2(40+530*(i%2),186+step*(i/2),510,step-14)
+	result["height_down"] = Rect2(slot.position,Vector2(92,slot.size.y))
+	result["opt_height"] = Rect2(slot.position+Vector2(102,0),Vector2(306,slot.size.y))
+	result["height_up"] = Rect2(slot.position+Vector2(418,0),Vector2(92,slot.size.y))
 	result["back"] = BACK
 	return result
 
@@ -134,6 +146,7 @@ func paint(c: Dictionary) -> void:
 	match c.page:
 		"settings": _settings(c)
 		"help": _help(c)
+		"pause": _pause(c)
 		_: _main(c)
 
 
@@ -144,7 +157,7 @@ func _backdrop(c: Dictionary) -> void:
 	kit.bar(0,0,SIZE.x-34,8,Kit.MINT)
 	kit.left("BIATHLON",40,122,104,Kit.WHITE,kit.italic)
 	kit.left("VR",40+kit.width("BIATHLON",104,kit.italic)+30,122,104,Kit.MINT,kit.italic)
-	var title: String = {"settings":"SETTINGS","help":"HOW TO PLAY"}.get(c.page,"")
+	var title: String = {"settings":"SETTINGS","help":"HOW TO PLAY","pause":"PAUSED" if c.get("stopped",false) else "RACE MENU"}.get(c.page,"")
 	if title != "":
 		var w := kit.width(title,33,kit.italic)
 		kit.stripe(1024-w,76,w+40,56,Kit.MINT)
@@ -305,7 +318,53 @@ func _settings(c: Dictionary) -> void:
 		kit.left(GameSettings.label(key),r.position.x+92,y+35,37,color)
 		var steps: int = GameSettings.OPTIONS[key][1].size() - int(GameSettings.OPTIONS[key][1][0] == "0%")
 		_steps(key,r.end.x-24-steps*36+6,y+17,30)
+	_height(c,all)
 	_back(c)
+
+
+func _height(c: Dictionary, all: Dictionary) -> void:
+	for id: String in ["height_down","height_up"]:
+		var r: Rect2 = all[id]
+		var color := _button(c,id,r)
+		var middle := r.get_center()
+		kit.bar(middle.x-14,middle.y-3,34,7,color)
+		if id == "height_up":
+			kit.bar(middle.x-.5,middle.y-16.5,7,34,color)
+	var r: Rect2 = all.opt_height
+	var color := _button(c,"opt_height",r)
+	var y := r.get_center().y
+	var tall := GameSettings.height()
+	kit.icon("person",r.position.x+42,y,21,Kit.MINT)
+	kit.left("Your height",r.position.x+80,y-6,31,Kit.PALE)
+	kit.left("%d cm" % tall if tall > 0 else "Automatic",r.position.x+80,y+35,37,color)
+
+
+func _pause(c: Dictionary) -> void:
+	var stopped: bool = c.get("stopped",false)
+	kit.left(str(c.get("lap","")),40,212,44,Kit.WHITE,kit.italic)
+	kit.right(str(c.get("clock","")),1080,212,52,Kit.WHITE)
+	var note := "The clock is stopped"
+	if c.get("finished",false):
+		note = "Your race is finished"
+	elif not stopped:
+		note = "The others are still racing"
+	kit.left(note,40,262,29,Kit.PALE,kit.regular)
+	_row(c,"resume","skis","Back to results" if c.get("finished",false) else "Continue","Esc")
+	_row(c,"restart","right","Restart race","R")
+	_row(c,"settings","gear","Settings","")
+	kit.left("This disconnects everyone" if c.get("connected",false) and c.get("host",false) else "This ends your race",40,806,27,Kit.PALE,kit.regular)
+	_row(c,"quit","cross","Leave to main menu","",Kit.ORANGE)
+
+
+func _row(c: Dictionary, id: String, symbol: String, words: String, shortcut: String, accent := Kit.MINT) -> void:
+	var r: Rect2 = PAUSE[id]
+	var color := _button(c,id,r,accent)
+	var off: bool = id in c.get("locked",[])
+	var y := r.get_center().y
+	kit.icon("lock" if off else symbol,r.position.x+58,y,24,Kit.DIM if off else accent)
+	kit.left(words,r.position.x+112,y+44*Kit.CAP,44,color)
+	if shortcut != "" and not off:
+		_hint(c,shortcut,r.end.x-28,y)
 
 
 func _back(c: Dictionary) -> void:

@@ -9,6 +9,12 @@ var score_path := "user://biathlon_circuit_times.cfg"
 const START_DELAY := 3.6
 const FUMBLE := .8
 const SOFT_EDGE := 3.7
+## Seconds from hitting the snow to standing again, then seconds without another fall.
+const TUMBLE := 2.4
+const MERCY := 3.0
+const FALL_DEPTH := .8
+## A pole between the skis is harmless below this speed.
+const TRIP_SPEED := 1.5
 ## Practice wind choices: name, crosswind in m/s, gust strength.
 const WINDS := [["Light",1.2,1.0],["Fresh",2.8,1.0],["Strong",4.4,1.3],["Calm",0.0,0.0]]
 const Field = preload("res://scripts/race_field.gd")
@@ -36,12 +42,16 @@ var coach := preload("res://scripts/coach.gd").new(records)
 var feedback := preload("res://scripts/race_feedback.gd").new()
 var tuck := preload("res://scripts/tuck.gd").new()
 var vignette := preload("res://scripts/comfort_vignette.gd").new()
+var mischief := preload("res://scripts/mischief.gd").new()
+var strike := preload("res://scripts/pole_strike.gd").new()
 var drafting := false
 var draft := 0.0
 var practice := false
 ## Seconds until the race clock starts. The player's own start may be later.
 var countdown := 0.0
 var paused := false
+## The menu is open over a race. Only an offline race stops behind it.
+var menu_open := false
 var practice_wind := 0
 var _gap := 0.0
 var _waiting := false
@@ -71,12 +81,18 @@ var poles := Vector3.ZERO
 var stage_done := false
 var incoming := 0
 var stun := 0.0
+## Seconds left of a fall. Negative while the player cannot fall again.
+var fallen := -MERCY
+## Metres the tracking space stands above the snow, from the height setting and falls.
+var _lift := 0.0
+var _raise := 0.0
+var _repeat := 0.0
+var _measured := false
+var _companion: Node3D
 var notice := ""
 var notice_time := 0.0
 var _left_trigger := false
 var _turned := false
-var _last_hand := Vector3.ZERO
-var _last_hand_valid := false
 var _projectiles := Node3D.new()
 
 var xr_interface: OpenXRInterface
@@ -141,7 +157,9 @@ func _ready() -> void:
 
 	_rifle = BiathlonRifle.new()
 	_rifle.fired.connect(_on_rifle_fired)
-	_rifle.handled.connect(func(sound: String) -> void: _sfx.play(sound,-8))
+	_rifle.handled.connect(func(sound: String) -> void:
+		# Pulling a magazine is the insert, lower and duller.
+		_sfx.play("mag_in" if sound == "mag_out" else sound,-8,.8 if sound == "mag_out" else 1.0))
 	add_child(_rifle)
 	add_child(hands)
 	hands.build(Field.View.COLORS[2])
@@ -154,6 +172,8 @@ func _ready() -> void:
 	add_child(field)
 	field.setup(lan, _course)
 	field.affected.connect(_affected)
+	add_child(mischief)
+	mischief.setup(field)
 	feedback.overtaken.connect(_on_overtaken)
 	field.rival_shot.connect(_on_rival_shot)
 
@@ -172,6 +192,37 @@ func _apply_settings() -> void:
 	atmosphere.apply(preset,quality)
 	stadium.apply(preset,quality)
 	_sfx.apply_settings()
+
+
+## Stand the player at their real height. The headset is taken to be at eye
+## level right now, whether they stand, sit, or have a floor that is set wrong.
+## So call this only when they are upright: in the menu, never on the mat.
+func calibrate() -> void:
+	_raise = 0.0
+	if is_vr_active:
+		if GameSettings.height() > 0 and _camera.position.y > .3:
+			_raise = GameSettings.eye_height()-_camera.position.y
+	elif state != GameState.MENU:
+		_camera.position.y = _desktop_eye()
+	_set_lift()
+
+
+func _desktop_eye() -> float:
+	return GameSettings.eye_height() if GameSettings.height() > 0 else 1.55
+
+
+func _set_lift() -> void:
+	var lift := _raise - FALL_DEPTH*_sunk()
+	position.y += lift-_lift
+	_lift = lift
+	if state == GameState.MENU:
+		_menu_root.position.y = 1.6-_lift
+
+
+## How far down a falling player is, from 0 to 1.
+func _sunk() -> float:
+	var t := TUMBLE-fallen
+	return smoothstep(0,.32,t)*(1-smoothstep(TUMBLE-.9,TUMBLE,t))
 
 
 func _init_openxr() -> void:
@@ -227,7 +278,7 @@ func start_race(mode: String = "sprint") -> void:
 
 
 func _begin(mode: String, count: int, ids: Array) -> void:
-	_pause(false)
+	_close_menu()
 	_clear_shots()
 	selected_mode = mode
 	practice = mode == "practice"
@@ -253,6 +304,12 @@ func _begin(mode: String, count: int, ids: Array) -> void:
 	penalties = 0
 	leaving = false
 	stun = 0
+	fallen = -MERCY
+	mischief.reset()
+	strike.reset()
+	if state == GameState.MENU:
+		calibrate()
+	_set_lift()
 	notice_time = 0
 	poles_down = false
 	stage_done = false
@@ -283,7 +340,7 @@ func _begin(mode: String, count: int, ids: Array) -> void:
 		rotation.y = -PI/2 - _camera.rotation.y
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_camera.position.y = 1.55
+		_camera.position.y = _desktop_eye()
 		_desktop_yaw = -PI/2
 		_desktop_pitch = 0
 		_camera.rotation = Vector3(0,_desktop_yaw,0)
@@ -300,7 +357,7 @@ func _practice_stage() -> void:
 		_desktop_yaw = 0
 		_desktop_pitch = 0
 		_camera.rotation = Vector3.ZERO
-	position = _course.lane_position(lane) - _head_offset()
+	position = _course.lane_position(lane) - _head_offset() + Vector3.UP*_lift
 	penalties = 0
 	_set_state(GameState.SHOOTING)
 	_pole_action()
@@ -314,7 +371,7 @@ func _ride(from: float, rolling := false) -> void:
 		poling.reset()
 		# Stand on the chosen line wherever the player is in their room.
 		_anchor = -_head_offset()
-	position = _course.track_position(from,lateral,on_loop()) + _anchor
+	position = _course.track_position(from,lateral,on_loop()) + _anchor + Vector3.UP*_lift
 	_set_state(GameState.SKIING)
 
 
@@ -357,18 +414,59 @@ func _until_start() -> float:
 	return countdown + maxf(0,_gap-race_time)
 
 
-## Only a solo desktop race can stop. The whole simulation freezes with its clock,
+## Open the menu over the race. Nothing is lost until the player picks Leave.
+func open_menu() -> void:
+	if state == GameState.MENU or menu_open:
+		return
+	menu_open = true
+	_pause(true)
+	poling.lose(1)
+	for hand in 2:
+		mischief.lose(hand)
+	_companion.hide()
+	# Straight ahead of the headset but upright. A monitor shows it centred.
+	if is_vr_active:
+		var turn := Basis(Vector3.UP,_camera.rotation.y)
+		_menu_root.transform = Transform3D(turn,_camera.position+turn*Vector3(0,-.1,-2.9))
+	else:
+		_camera.fov = _normal_fov
+		_menu_root.transform = _camera.transform*Transform3D(Basis.IDENTITY,Vector3(0,0,-3.05))
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_show_panels()
+	_menu_root.open("pause")
+	_update_hud()
+
+
+func _close_menu() -> void:
+	if not menu_open:
+		return
+	menu_open = false
+	_pause(false)
+	poling.reset()
+	strike.reset()
+	if not is_vr_active:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_show_panels()
+	_update_hud()
+
+
+func _show_panels() -> void:
+	_menu_root.visible = state == GameState.MENU or menu_open
+	_hud.visible = not _menu_root.visible
+	# Bare hands point at the buttons.
+	_rifle.visible = state in [GameState.SKIING,GameState.SHOOTING] and not (menu_open and is_vr_active)
+
+
+## Only a solo race can stop. The whole simulation freezes with its clock,
 ## so a pause cannot calm the pulse or line up a shot.
 func _pause(value: bool) -> void:
-	if paused == value or (value and (is_vr_active or lan.connected or not state in [GameState.SKIING,GameState.SHOOTING])):
+	if paused == value or (value and (lan.connected or not state in [GameState.SKIING,GameState.SHOOTING])):
 		return
 	paused = value
 	var mode := Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
 	for node: Node in [_projectiles,_rifle,_course,impacts,fog]:
 		node.process_mode = mode
 	_sfx.glide(0,0,false)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
-	_update_hud()
 
 
 func _exit_tree() -> void:
@@ -377,8 +475,10 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	# Automated runs lose focus all the time and have no records to protect.
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not score_path.is_empty():
-		_pause(true)
+	# A headset keeps playing while the window on the desktop is in the background.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not score_path.is_empty() \
+			and not is_vr_active and not lan.connected and state in [GameState.SKIING,GameState.SHOOTING]:
+		open_menu()
 
 
 func return_to_menu() -> void:
@@ -387,7 +487,7 @@ func return_to_menu() -> void:
 
 
 func _menu() -> void:
-	_pause(false)
+	_close_menu()
 	_clear_shots()
 	feedback.reset()
 	records.flush()
@@ -398,8 +498,14 @@ func _menu() -> void:
 	fog.clear()
 	practice = false
 	rotation.y = 0
+	stun = 0
+	fallen = -MERCY
+	mischief.reset()
+	_lift = _raise
 	# The last bend before the stadium, where the trail runs north.
-	position = _course.track_position(312,.7)
+	position = _course.track_position(312,.7) + Vector3.UP*_lift
+	_menu_root.transform = Transform3D(Basis(Vector3.UP,.16),Vector3(-1.42,1.6-_lift,-3.05))
+	_companion.show()
 	if not is_vr_active:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_camera.rotation = Vector3.ZERO
@@ -458,9 +564,7 @@ func _set_state(new_state: GameState) -> void:
 	state = new_state
 	_hud_time = 0
 	_sfx.glide(0,0,false)
-	_menu_root.visible = state == GameState.MENU
-	_hud.visible = not _menu_root.visible
-	_rifle.visible = state in [GameState.SKIING,GameState.SHOOTING]
+	_show_panels()
 	_assisted = -1
 	if state == GameState.SHOOTING:
 		_course.reset_targets(Rules.standing(selected_mode,current_lap))
@@ -481,17 +585,26 @@ func _set_state(new_state: GameState) -> void:
 
 
 func _feet() -> Vector3:
-	return _camera.global_position * Vector3(1,0,1) + Vector3.UP*position.y
+	return _camera.global_position * Vector3(1,0,1) + Vector3.UP*(position.y-_lift)
 
 
 func _ready_to_shoot() -> bool:
-	return state == GameState.SHOOTING and not stage_done and poles_down and _course.on_mat(_feet(),lane)
+	return state == GameState.SHOOTING and fallen <= 0 and not menu_open and not stage_done and poles_down and _course.on_mat(_feet(),lane)
 
 
 func _process(delta: float) -> void:
 	_hud_time -= delta
+	if is_vr_active and not _measured:
+		var head := XRServer.get_tracker("head") as XRPositionalTracker
+		var pose := head.get_pose("default") if head else null
+		if pose and pose.has_tracking_data:
+			_measured = true
+			calibrate()
+	if state == GameState.MENU or menu_open:
+		_menu_input(delta)
 	if paused:
 		return
+	_get_up(delta)
 	_shot_time -= delta
 	# Hold the clock until GO, then start it with what is left of this frame.
 	var clock := maxf(0,delta-countdown)
@@ -503,9 +616,7 @@ func _process(delta: float) -> void:
 	notice_time -= delta
 	stun -= delta
 	_go_time -= delta
-	if state == GameState.MENU:
-		_update_button_hover()
-	else:
+	if state != GameState.MENU:
 		if state != GameState.FINISHED:
 			race_time += clock
 			if _waiting:
@@ -525,20 +636,102 @@ func _process(delta: float) -> void:
 				notice_time = 1.9
 		else:
 			feedback.tick(delta,field,false)
-	if is_vr_active:
+	if is_vr_active and not menu_open:
 		_controllers(delta)
 	var speed := ski_velocity if state == GameState.SKIING else 0.0
-	vignette.tick(delta,is_vr_active and GameSettings.value("vignette") == 1 and state != GameState.MENU,speed)
+	# Falling moves the view without the head, so it always narrows.
+	if is_vr_active and fallen > .5:
+		vignette.turned()
+	vignette.tick(delta,is_vr_active and (GameSettings.value("vignette") == 1 or fallen > 0) and state != GameState.MENU,speed)
 	hands.tick(delta,_camera,_left_hand,_right_hand,is_vr_active,_rifle,not poles_down)
 	atmosphere.tick(delta,_camera,wind_vector,speed)
 	stadium.tick(delta,_feet(),wind_vector)
 	stadium.race_clock(race_time)
 	snow.tick(delta,field.racers,field.views,lan.local_id,speed)
 	_sfx.tick(delta,state,wind_vector,_camera.global_transform)
-	if _hud_time <= 0 or state == GameState.MENU:
+	if _hud_time <= 0 and state != GameState.MENU and not menu_open:
 		_hud_time = .09
-		stadium.scoreboard([] if state == GameState.MENU or practice else feedback.rows(field))
+		stadium.scoreboard([] if practice else feedback.rows(field))
 		_update_hud()
+
+
+## Point, click and keep the panel up to date, over a stopped race too.
+func _menu_input(delta: float) -> void:
+	_update_button_hover()
+	if is_vr_active:
+		var pressed := _right_hand.get_float("trigger") > .65
+		if pressed and not _last_trigger_pressed:
+			_primary()
+		_last_trigger_pressed = pressed
+		_repeat_button(delta,pressed)
+		if paused:
+			hands.tick(delta,_camera,_left_hand,_right_hand,true,_rifle,false)
+	else:
+		_repeat_button(delta,Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	if state == GameState.MENU and _hud_time <= 0:
+		_hud_time = .09
+		stadium.scoreboard([])
+	_update_hud()
+
+
+## Holding a height button keeps counting.
+func _repeat_button(delta: float, held_down: bool) -> void:
+	if not held_down or not _hovered.begins_with("height_"):
+		_repeat = -.45
+		return
+	_repeat += delta
+	if _repeat > .07:
+		_repeat = 0.0
+		_change_height(1 if _hovered == "height_up" else -1)
+
+
+func _change_height(step: int) -> void:
+	var before := GameSettings.height()
+	if before > 0:
+		GameSettings.set_height(before+step)
+		if is_vr_active:
+			# Works lying down too, where the headset says nothing about height.
+			_raise += (GameSettings.height()-before)*.01
+			_set_lift()
+			return
+	else:
+		# Start from what the headset measures.
+		GameSettings.set_height(roundi((_camera.position.y+GameSettings.CROWN)*100) if is_vr_active and _camera.position.y > 1.2 else 175)
+	calibrate()
+
+
+## Go down in the snow. what is shown to the player.
+func tumble(title: String, what: String) -> bool:
+	if fallen > -MERCY or not state in [GameState.SKIING,GameState.SHOOTING]:
+		return false
+	fallen = TUMBLE
+	heart_rate_bpm = minf(heart_rate_bpm+10,186)
+	if state == GameState.SKIING:
+		stun = TUMBLE
+		ski_velocity = 0
+		tuck.hold(0,1)
+		poling.reset()
+	else:
+		_carry = Vector3.ZERO
+		_rifle.slap(Vector2(_rng.randf_range(1.5,3),_rng.randf_range(-3,3)))
+	feedback.banner(title,what,false,TUMBLE)
+	_sfx.play("bump",0)
+	_sfx.play("poles",-6)
+	impacts.burst(_feet()-_camera.global_basis.z*Vector3(1,0,1)*.7+Vector3.UP*.05)
+	_react("miss")
+	if is_vr_active:
+		for hand in [_left_hand,_right_hand]:
+			hand.trigger_haptic_pulse("haptic",60,.9,.3,0)
+	return true
+
+
+func _get_up(delta: float) -> void:
+	if fallen <= -MERCY:
+		return
+	fallen = maxf(fallen-delta,-MERCY)
+	_set_lift()
+	if not is_vr_active:
+		_camera.rotation.z = .5*_sunk()
 
 
 ## Audible breaths follow the vapor. Silent with the microphone on, so speakers
@@ -597,27 +790,46 @@ func _snapshot() -> Dictionary:
 		order = total_laps*1000.0
 	# Say prone only when the rifle really is low. Physical posture is optional.
 	var prone := _rifle.drawn and _rifle.global_position.y < .9 and not Rules.standing(selected_mode,current_lap)
-	return {"progress": order,"prone": prone,"pos": _feet(), "yaw": _camera.global_rotation.y, "ski": state == GameState.SKIING,
+	var sent := {"progress": order,"prone": prone,"fallen": fallen > .7,"pos": _feet(), "yaw": _camera.global_rotation.y, "ski": state == GameState.SKIING,
 		"sights": Vector2i(_rifle.windage,_rifle.elevation),
 		"gun": _rifle.global_transform, "drawn": _rifle.drawn, "hits": mask, "lap": current_lap,
 		"down": poles_down, "poles": poles, "time": race_time if state == GameState.FINISHED else 0.0}
+	if mischief.victim:
+		sent.carry = mischief.victim
+		sent.loot = mischief.loot
+	return sent
 
 
 func _strokes(delta: float) -> void:
+	if menu_open:
+		tuck.hold(0,delta)
+		return
 	if is_vr_active:
 		if _left_hand.get_has_tracking_data() and _right_hand.get_has_tracking_data():
 			_untracked = 0
 			simulate_ski_push(poling.sample(_left_hand.position,_right_hand.position,_camera.transform,delta))
 			tuck.track(_camera.transform,_left_hand.position,_right_hand.position,delta)
+			_trip()
 		else:
 			_untracked += delta
 			poling.lose(delta)
+			strike.reset()
 			tuck.hold(0,delta)
 	else:
 		var low := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_CTRL)
 		tuck.hold(float(low),delta)
 		if not low and Input.is_key_pressed(KEY_W) and ski_motion.auto_ready():
 			simulate_ski_push(.86,true)
+
+
+## A pole planted between the skis stops them dead.
+func _trip() -> void:
+	if not field.views.has(lan.local_id):
+		return
+	var view: Field.View = field.views[lan.local_id]
+	if strike.tick([_left_hand.global_transform,_right_hand.global_transform],view.ski_pose) \
+			and ski_velocity > TRIP_SPEED and stun <= 0:
+		tumble("TUMBLE!","Your pole went between your skis")
 
 
 func _ski(delta: float) -> void:
@@ -638,7 +850,7 @@ func _ski(delta: float) -> void:
 	var step := _course.advance(ski_progress,lateral,heading,metres,penalty)
 	ski_progress = minf(step.x,_length())
 	_hold_line(step.y,delta)
-	position = _course.track_position(ski_progress,lateral,penalty) + _anchor
+	position = _course.track_position(ski_progress,lateral,penalty) + _anchor + Vector3.UP*_lift
 	ski_velocity = ski_motion.glide(ski_velocity,delta,ski_progress,penalty,forward,low,edging,draft)
 	_recover(delta,low)
 	_sfx.glide(ski_velocity,maxf(edging,_edge_depth),drafting)
@@ -716,7 +928,9 @@ func _walk(delta: float) -> void:
 	# Slow enough that the pulse a skier arrives with is still there to shoot with.
 	heart_rate_bpm = lerpf(heart_rate_bpm,72,1-exp(-delta*.055))
 	var stick := Vector2.ZERO
-	if is_vr_active:
+	if menu_open or fallen > 0:
+		pass
+	elif is_vr_active:
 		stick = _left_hand.get_vector2("primary")
 		if stick.length() < .2:
 			stick = Vector2.ZERO
@@ -730,7 +944,7 @@ func _walk(delta: float) -> void:
 		if logbook.ready <= 0:
 			logbook.ready = race_time
 	# Glide to a stop out of the last stroke instead of freezing on the trail.
-	position = (position + (motion*3.1+_carry)*delta).clamp(Vector3(-20,0,-1),Vector3(19,0,13))
+	position = (position + (motion*3.1+_carry)*delta).clamp(Vector3(-20,_lift,-1),Vector3(19,_lift,13))
 	_carry = _carry.move_toward(Vector3.ZERO,delta*15)
 	_stride += motion.length()*3.1*delta
 	if _stride > .74:
@@ -752,7 +966,7 @@ func _ski_on() -> void:
 func _pole_action() -> void:
 	if state != GameState.SHOOTING:
 		return
-	if paused:
+	if paused or menu_open or fallen > 0:
 		return
 	if practice and not stage_done and poles_down:
 		heart_rate_bpm = 76 if heart_rate_bpm > 105 else 166
@@ -763,7 +977,7 @@ func _pole_action() -> void:
 		current_lap += 1
 		_practice_stage()
 		return
-	if stage_done and poles_down and _feet().distance_to(poles) < 1.6:
+	if stage_done and poles_down and _feet().distance_to(_own_poles()) < 1.6:
 		poles_down = false
 	elif not stage_done and not poles_down and _course.on_mat(_feet(),lane):
 		poles_down = true
@@ -771,6 +985,11 @@ func _pole_action() -> void:
 	else:
 		return
 	_sfx.play("poles",-5)
+
+
+## On the snow, or in the hand of whoever took them.
+func _own_poles() -> Vector3:
+	return field.poles_of(lan.local_id) if field.thief_of(lan.local_id) else poles
 
 
 ## Pass the arch.
@@ -805,21 +1024,27 @@ func _finish() -> void:
 	records.flush()
 
 
-func _affected(action: String, landing: Vector3, direction: int) -> void:
+func _affected(action: String, what: Dictionary, sender: int) -> void:
+	var rival: String = field.names.get(sender,"Somebody")
 	match action:
 		"throw":
-			poles = landing
-			notice = "Poles thrown!"
+			poles = what.landing
+			notice = "%s threw your poles!" % rival
 		"slap":
-			_rifle.slap(direction)
-			notice = "Rifle slapped!"
+			_rifle.slap(what.twist)
+			notice = "%s slapped your rifle!" % rival
+			if is_vr_active:
+				_right_hand.trigger_haptic_pulse("haptic",90,.8,.12,0)
+		"shoot":
+			tumble("SHOT!","%s hit you" % rival)
+			return
 		"tackle":
 			ski_velocity *= .15
 			stun = 1.25
 			notice = "Tackled!"
 		"windage", "elevation":
-			_rifle.adjust_sights(direction*4 if action == "windage" else 0,direction*4 if action == "elevation" else 0)
-			notice = "Sights changed!"
+			_rifle.adjust_sights(what.clicks if action == "windage" else 0,what.clicks if action == "elevation" else 0)
+			notice = "%s changed your sights!" % rival
 	notice_time = 1.5
 	_sfx.play("ui_click" if action in ["windage","elevation"] else "bump",-3)
 
@@ -835,6 +1060,8 @@ func _on_rifle_fired(muzzle_pos: Vector3, direction: Vector3) -> void:
 	_projectiles.add_child(bullet)
 	bullet.hit_target.connect(_on_bullet_hit_target)
 	bullet.missed.connect(_on_bullet_missed)
+	bullet.hit_racer.connect(_on_bullet_hit_racer)
+	bullet.racers = field.struck
 	bullet.launch(muzzle_pos, direction * BiathlonRifle.MUZZLE_SPEED, wind_vector)
 	if is_vr_active:
 		_right_hand.trigger_haptic_pulse("haptic",120,.65,.07,0)
@@ -858,6 +1085,17 @@ func _on_bullet_missed(_hit_pos: Vector3) -> void:
 	logbook.shot(_hit_pos,_course.targets,false)
 	_sfx.play_at("target_miss",_hit_pos,-5)
 	impacts.impact(_hit_pos,false)
+	_react("miss")
+	_resolved()
+
+
+## The round is spent, so the target it was meant for still costs a loop.
+func _on_bullet_hit_racer(id: int, hit_pos: Vector3) -> void:
+	field.act(id,"shoot",{})
+	logbook.shot(hit_pos,_course.targets,false)
+	logbook.last_shot = "You shot %s" % field.names.get(id,"a skier")
+	_sfx.play_at("bump",hit_pos,0)
+	impacts.burst(hit_pos)
 	_react("miss")
 	_resolved()
 
@@ -905,7 +1143,9 @@ func _resolved() -> void:
 
 func _on_vr_button_pressed(action_name: String, left: bool) -> void:
 	if action_name == "menu_button" or (left and action_name == "by_button"):
-		return_to_menu()
+		_toggle_menu()
+	elif menu_open:
+		return
 	elif action_name == "ax_button":
 		if left:
 			_pole_action()
@@ -917,6 +1157,16 @@ func _on_vr_button_pressed(action_name: String, left: bool) -> void:
 		_toggle_mic()
 
 
+## The menu button never ends anything by itself.
+func _toggle_menu() -> void:
+	if menu_open:
+		_close_menu()
+	elif state == GameState.MENU:
+		_menu_root.open("main")
+	else:
+		open_menu()
+
+
 func _toggle_mic() -> void:
 	if state != GameState.FINISHED:
 		breath.set_enabled(not breath.enabled)
@@ -926,8 +1176,8 @@ func _toggle_mic() -> void:
 
 func _controllers(delta: float) -> void:
 	# A snap turn rotates the tracking space. Strokes still use local hand deltas.
-	# At the range the stick turns until the rifle or a rival needs it.
-	if state == GameState.SKIING or (state == GameState.SHOOTING and not _rifle.drawn and field.contact_hint(true).is_empty()):
+	# At the range the stick turns until the rifle needs it.
+	if state == GameState.SKIING or (state == GameState.SHOOTING and not _rifle.drawn):
 		var turn := _right_hand.get_vector2("primary").x
 		if GameSettings.value("turning") == 1:
 			if absf(turn) > .15:
@@ -945,30 +1195,35 @@ func _controllers(delta: float) -> void:
 		_primary()
 	_last_trigger_pressed = pressed
 	var contact := _left_hand.get_float("trigger") > .65
-	if contact and not _left_trigger:
-		var stick := _right_hand.get_vector2("primary")
-		if state == GameState.SKIING:
-			field.contact("tackle")
-		elif state == GameState.SHOOTING:
-			if stick.length() < .5:
-				field.contact("slap")
-			elif absf(stick.x) > absf(stick.y):
-				field.contact("windage",int(signf(stick.x)))
-			else:
-				field.contact("elevation",int(signf(stick.y)))
+	if contact and not _left_trigger and fallen <= 0:
+		field.contact("tackle" if state == GameState.SKIING else "slap")
 	_left_trigger = contact
-	if state == GameState.SHOOTING and _left_hand.get_is_active():
-		var sweep := _left_hand.position - _last_hand
-		if _last_hand_valid and sweep.length() > 1.7*delta:
-			field.contact("slap",-1 if sweep.x < 0 else 1,_left_hand.global_position)
-		_last_hand = _left_hand.position
-		_last_hand_valid = true
-	else:
-		_last_hand_valid = false
+	_meddle(delta)
+
+
+## Hands that are not holding the own rifle can reach for the rivals' things.
+func _meddle(delta: float) -> void:
+	mischief.begin()
+	for i in 2:
+		var hand := _left_hand if i == 0 else _right_hand
+		var working := _rifle.drawn and (i == 1 or _rifle.supported or _rifle.manipulating() != "")
+		if state != GameState.SHOOTING or fallen > 0 or working or not hand.get_is_active():
+			mischief.lose(i)
+			continue
+		var grip := hand.get_float("grip") > .55 or hand.is_button_pressed("grip_click")
+		match mischief.track(i,delta,hand.global_transform,global_transform,grip,poles_down):
+			"slap":
+				hand.trigger_haptic_pulse("haptic",70,.9,.08,0)
+				_sfx.play("bump",-6,1.4)
+			"click":
+				hand.trigger_haptic_pulse("haptic",180,.35,.018,0)
+				_sfx.play("ui_click",-14)
+			"grab": hand.trigger_haptic_pulse("haptic",120,.4,.04,0)
+			"throw": _sfx.play("pass",-8)
 
 
 func _primary() -> void:
-	if state == GameState.MENU:
+	if state == GameState.MENU or menu_open:
 		var button := _raycast_button()
 		if button:
 			_on_menu_action(button.action_id)
@@ -982,13 +1237,16 @@ func _primary() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_vr_active:
 		return
-	if paused:
-		_paused_input(event)
+	if menu_open:
+		_open_menu_input(event)
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sensitivity := (.00026 if _rifle.supported else .00055) if _rifle.drawn and _ready_to_shoot() else .0022
+		var sensitivity := .0022
+		if _rifle.drawn and _ready_to_shoot():
+			# Slow in front of the targets, quicker when turning on a rival.
+			sensitivity = .00026 if _rifle.supported else lerpf(.00055,.0018,smoothstep(.3,.7,absf(wrapf(_desktop_yaw,-PI,PI))))
 		_desktop_yaw -= event.relative.x * sensitivity
 		_desktop_pitch = clampf(_desktop_pitch - event.relative.y * sensitivity, -1.3, 1.3)
-		_camera.rotation = Vector3(_desktop_pitch,_desktop_yaw,0)
+		_camera.rotation = Vector3(_desktop_pitch,_desktop_yaw,_camera.rotation.z)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if state != GameState.MENU and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1019,23 +1277,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_C: field.contact("windage",direction)
 			KEY_V: field.contact("elevation",direction)
 			KEY_F: cycle_foveation()
-			KEY_M: return_to_menu()
-			KEY_R:
-				if not lan.connected and state != GameState.MENU:
-					start_race(selected_mode)
-			KEY_ESCAPE:
-				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-				_pause(true)
+			KEY_R: _restart()
+			KEY_M, KEY_ESCAPE: open_menu()
 
 
-func _paused_input(event: InputEvent) -> void:
+func _restart() -> void:
+	if not lan.connected and state != GameState.MENU:
+		start_race(selected_mode)
+
+
+func _open_menu_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_pause(false)
+		_primary()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_ESCAPE, KEY_SPACE: _pause(false)
-			KEY_M: return_to_menu()
-			KEY_R: start_race(selected_mode)
+			KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT: _menu_root.navigate(event.keycode)
+			KEY_ENTER, KEY_KP_ENTER when _menu_root.pages.focus != "": _on_menu_action(_menu_root.pages.focus)
+			KEY_ESCAPE when _menu_root.pages.page != "pause": _menu_root.open("pause")
+			KEY_M, KEY_ESCAPE: _close_menu()
+			KEY_R: _restart()
 
 
 func _raycast_button() -> DiegeticButton:
@@ -1078,8 +1338,7 @@ func _build_hud() -> void:
 
 func _build_menu() -> void:
 	add_child(_menu_root)
-	_menu_root.position = Vector3(-1.42,1.6,-3.05)
-	_menu_root.rotation.y = .16
+	_menu_root.transform = Transform3D(Basis(Vector3.UP,.16),Vector3(-1.42,1.6,-3.05))
 	_menu_root.build(true)
 	_menu_root.add_pointer()
 	# A stationary skier beside the menu gives a sense of controller/body scale.
@@ -1089,6 +1348,7 @@ func _build_menu() -> void:
 	skier.display({"pos": _menu_root.transform.affine_inverse()*Vector3(1.24,.025,-2.88), "yaw": 2.45-_menu_root.rotation.y,
 		"drawn": false, "ski": false, "down": false, "label": ""},0)
 	skier.tag.hide()
+	_companion = skier
 	for page: String in Display.Menu.PAGES:
 		var rects := Display.Menu.rects(page)
 		for id: String in rects:
@@ -1103,6 +1363,17 @@ func _on_menu_action(id: String) -> void:
 		return
 	_menu_root.pages.press(id)
 	_sfx.play("ui_click",-3)
+	if id == "opt_height":
+		# Off, or a first guess to adjust from.
+		if GameSettings.height() > 0:
+			GameSettings.set_height(0)
+			calibrate()
+		else:
+			_change_height(0)
+		return
+	if id.begins_with("height_"):
+		_change_height(1 if id == "height_up" else -1)
+		return
 	if id.begins_with("opt_"):
 		GameSettings.cycle(id.trim_prefix("opt_"))
 		_apply_settings()
@@ -1110,7 +1381,10 @@ func _on_menu_action(id: String) -> void:
 	match id:
 		"sprint","individual","pursuit","practice": start_race(id)
 		"settings","help": _menu_root.open(id)
-		"back": _menu_root.open("main")
+		"back": _menu_root.open("pause" if menu_open else "main")
+		"resume": _close_menu()
+		"restart": _restart()
+		"quit": return_to_menu()
 		"mic": _toggle_mic()
 		"bots":
 			if not lan.connected or lan.is_host:
@@ -1139,9 +1413,12 @@ func _range_prompt() -> String:
 	var key := "X" if is_vr_active else "P"
 	if stage_done:
 		if practice:
-			return "%d / 5   •   [%s] Next set   •   [%s] Wind: %s   •   %s to exit" % [_course.get_hits_count(),key,
+			return "%d / 5   •   [%s] Next set   •   [%s] Wind: %s   •   %s for menu" % [_course.get_hits_count(),key,
 				"Trigger" if is_vr_active else "Click",WINDS[practice_wind][0],"Y" if is_vr_active else "M"]
 		if poles_down:
+			var thief := field.thief_of(lan.local_id)
+			if thief:
+				return "%s has your poles! [%s] %s" % [field.names[thief],key,_towards(_own_poles())]
 			return "Collect poles [%s] %s" % [key,_towards(poles)]
 		var ahead := _course.track_position(minf(_course.beside(_feet().x)+2,399),1.5-SOFT_EDGE)
 		return "Step onto the trail %s   •   %d penalty loop%s" % [_towards(ahead),penalties,"" if penalties == 1 else "s"]
@@ -1155,20 +1432,28 @@ func _range_prompt() -> String:
 
 
 func _update_hud() -> void:
-	if state == GameState.MENU:
-		bot_count = mini(bot_count,6-lan.ids.size())
+	if state == GameState.MENU or menu_open:
+		if state == GameState.MENU:
+			bot_count = mini(bot_count,6-lan.ids.size())
 		# Only the host picks a race. Practice is offline.
 		var locked := []
 		if lan.busy or lan.connected:
 			locked.append("practice")
 		if lan.busy or (lan.connected and not lan.is_host):
 			locked.append_array(["sprint","individual","pursuit","bots","opt_difficulty"])
+		if menu_open:
+			# The rivals already have their level.
+			locked.append("opt_difficulty")
+			if lan.connected:
+				locked.append("restart")
 		var bests := [best_sprint_time,best_individual_time,best_pursuit_time]
 		_menu_root.update_panel({"mic": _mic_status(), "enabled": breath.enabled,"hover": _hovered,"bots": bot_count,
 			"best": bests.map(func(time: float) -> String: return Logbook.clock(time) if time > 0 else "—"),
 			"status": lan.status,"racers": lan.ids.size(),"connected": lan.connected,"host": lan.is_host,"busy": lan.busy,
 			"locked": locked,"vr": is_vr_active,"options": GameSettings.values.duplicate(),
-			"mic_level": roundi(breath.exhale * 10)})
+			"mic_level": roundi(breath.exhale * 10),
+			"racing": menu_open,"stopped": paused,"finished": state == GameState.FINISHED,"clock": Logbook.clock(race_time) if menu_open else "",
+			"lap": "Practice range" if practice else "Lap %d of %d" % [mini(current_lap,total_laps),total_laps]})
 		return
 	_hud.position.y = .68
 	if state == GameState.FINISHED:
@@ -1190,9 +1475,6 @@ func _update_hud() -> void:
 	if is_vr_active and _untracked > .8:
 		info.hint = "Hold both controllers in view"
 	info.alert = notice_time > 0 or penalties > 0
-	if paused:
-		info.prompt = "Paused   •   Click to continue   •   R restart   •   M menu"
-		info.splash = {"title": "PAUSED", "sub": "The clock is stopped", "good": true}
 	_hud.update_panel(info)
 
 
@@ -1205,7 +1487,7 @@ func _update_results() -> void:
 		logbook.top_speed,logbook.peak_bpm,logbook.fastest_shot,logbook.best_chain]
 	_hud.update_panel({"title": "PERSONAL BEST" if logbook.record else "FINISH", "caption": summary, "rows": logbook.rows,"details":details,
 		"results": field.standings(), "results_rows": feedback.rows(field), "medal": feedback.medal(field),
-		"prompt": "%s to menu" % ("Y" if is_vr_active else "M")})
+		"prompt": "%s for menu" % ("Y" if is_vr_active else "M")})
 
 
 func _skiing_info(info: Dictionary) -> void:

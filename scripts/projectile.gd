@@ -3,11 +3,14 @@ extends Node3D
 ## Ballistic .22 LR biathlon bullet with gravity drop and crosswind drift.
 
 signal hit_target(target: BiathlonTarget, hit_pos: Vector3)
+signal hit_racer(id: int, hit_pos: Vector3)
 signal missed(hit_pos: Vector3)
 
 const TRACE_LENGTH := 1.9
 static var _trace: QuadMesh
 
+## Finds a racer between two points: {"id", "at"}, or nothing.
+var racers: Callable
 var tracer := MeshInstance3D.new()
 var velocity: Vector3 = Vector3.ZERO
 var wind: Vector3 = Vector3.ZERO
@@ -68,6 +71,13 @@ func _physics_process(delta: float) -> void:
 	var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos)
 	query.collision_mask = 1 | 4  # World/snow (1) + targets (4)
 	var result := space_state.intersect_ray(query)
+	if racers.is_valid():
+		var victim: Dictionary = racers.call(prev_pos, result.get("position", next_pos))
+		if not victim.is_empty():
+			_active = false
+			hit_racer.emit(victim.id, victim.at)
+			queue_free()
+			return
 
 	if not result.is_empty():
 		_active = false

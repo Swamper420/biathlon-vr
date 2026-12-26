@@ -73,7 +73,7 @@ func _fit(size: Vector2) -> void:
 		# A monitor covers less of the view than a headset, so race panels grow.
 		if not menu:
 			pixel *= DESKTOP_HUD if size == Hud.SIZE else DESKTOP_RESULTS
-		var distance := absf(position.z) if menu else 2.0
+		var distance := maxf(1.0,absf(position.dot(basis.z))) if menu else 2.0
 		detail = clampf(get_window().size.y*pixel/(1.53*distance)*SUPERSAMPLE,.5,1.6)
 	_quad.size = size*pixel
 	var pixels := Vector2i((size*detail).ceil())

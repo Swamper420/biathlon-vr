@@ -59,6 +59,8 @@ var ski_edge := PackedFloat32Array([0, 0])
 var ski_pose: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
 var on_snow := true
 var plants := 0
+## Pose of the hand that has stolen these poles, or null.
+var loot: Variant
 var plant_spots := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 
 var _fine: MeshInstance3D
@@ -103,6 +105,9 @@ var _bias := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _pole_pose: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
 var _pole_from: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
 var _handover := 1.0
+var _was_stolen := false
+var _let_go := 9.0
+var _fall := 0.0
 var _flight := 1.0
 var _origin := Vector3.ZERO
 var _destination := Vector3.ZERO
@@ -411,6 +416,7 @@ func _animate(s: Dictionary, delta: float, eye: Vector3, left: XRController3D, r
 	for i in 2:
 		rig.set_bone_pose(Athlete.SIDE + i * 8 + Athlete.SKI, skis[i])
 		ski_pose[i] = ground * skis[i]
+	_tumble(s, delta)
 	_poles(s, delta, chest, inverse, left, right)
 	if local and not _coarse.visible:
 		return
@@ -541,6 +547,19 @@ func _face(s: Dictionary, delta: float, chest: Transform3D, pitch: float, eye: V
 	rig.set_bone_pose(Athlete.HEAD, head)
 
 
+## Knocked off the skis: over on one side, a moment in the snow, then up again.
+func _tumble(s: Dictionary, delta: float) -> void:
+	_fall = move_toward(_fall, 1.0 if s.get("fallen", false) and not local else 0.0, delta * (3.4 if s.get("fallen", false) else 1.5))
+	if _fall == 0:
+		rig.transform = Transform3D.IDENTITY
+		return
+	var over := smoothstep(0, 1, _fall)
+	var side := 1.0 if lane % 2 else -1.0
+	# Lying shooters only roll over. Everybody else goes down on a hip.
+	var turn := Basis.from_euler(Vector3(-.22 * over, .5 * side * over, side * lerpf(1.38, .6, _low) * over))
+	rig.transform = Transform3D(turn, Vector3(side * .25, .16 * (1 - _low), 0) * over)
+
+
 ## Update both poles in body space, whoever holds them.
 func _poles(s: Dictionary, delta: float, chest: Transform3D, inverse: Transform3D, left: XRController3D, right: XRController3D) -> void:
 	if s.down == _held:
@@ -553,12 +572,20 @@ func _poles(s: Dictionary, delta: float, chest: Transform3D, inverse: Transform3
 			_planted[i] = false
 			_slack[i] = Vector3.ZERO
 			_bias[i] = Vector3.ZERO
+	elif loot is Transform3D:
+		_was_stolen = true
+		_let_go = 0.0
 	elif s.down and _destination != s.poles:
-		_origin = _destination
+		_origin = _pole_pose_center() if _was_stolen else _destination
+		_was_stolen = false
 		_destination = s.poles
 		_flight = 0.0
 	_handover = minf(1, _handover + delta / (.4 if local else .8))
 	_flight = minf(1, _flight + delta / .95)
+	_let_go += delta
+	if _was_stolen and _let_go > .5:
+		# Taken back, or the throw never arrived.
+		_was_stolen = false
 	_stroke = minf(_stroke + delta / .96, .9)
 	var mix := smoothstep(0, 1, _handover)
 	for i in 2:
@@ -566,7 +593,13 @@ func _poles(s: Dictionary, delta: float, chest: Transform3D, inverse: Transform3
 		var hand := left if i == 0 else right
 		var pose: Transform3D
 		if not _held:
-			pose = inverse * _lying(side)
+			if loot is Transform3D:
+				# Both shafts in one fist, held near the middle.
+				pose = inverse * global_transform.affine_inverse() * loot * Transform3D(Basis.IDENTITY, Vector3(side * .025, .66, 0))
+			elif _was_stolen:
+				pose = _pole_pose[i]
+			else:
+				pose = inverse * _lying(side)
 		elif hand and hand.get_is_active():
 			pose = body.global_transform.affine_inverse() * hand.global_transform
 		else:
@@ -577,7 +610,12 @@ func _poles(s: Dictionary, delta: float, chest: Transform3D, inverse: Transform3
 			if from.origin.distance_squared_to(pose.origin) > 9:
 				pose = from
 		_pole_pose[i] = pose
-		rig.set_bone_pose(Athlete.SIDE + i * 8 + Athlete.POLE, pose)
+		# Poles on the ground don't fall over with their owner.
+		rig.set_bone_pose(Athlete.SIDE + i * 8 + Athlete.POLE, pose if _held or _fall == 0 else rig.transform.affine_inverse() * pose)
+
+
+func _pole_pose_center() -> Vector3:
+	return body.transform * (_pole_pose[0] * Vector3(0, -.66, 0))
 
 
 func _lying(side: int) -> Transform3D:

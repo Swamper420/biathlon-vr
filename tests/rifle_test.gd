@@ -60,6 +60,7 @@ func _run() -> void:
 	var moved := -rifle.global_basis.z - bore
 	_check(absf(moved.x - 0.004) < 0.0001 and absf(moved.y + 0.004) < 0.0001, "Sight alignment")
 	rifle.slap()
+	rifle._process(0.12)
 	rifle.update_pose(camera, null, null, false, true, 70)
 	_check(absf(rifle.global_basis.z.x) > 0.1, "Slap deflects bore")
 	rifle._process(1)
@@ -122,7 +123,8 @@ func _run() -> void:
 	left.position = right.position + Rifle.MAG_WELL
 	rifle.update_pose(camera, left, right, true, true, 70)
 	_check(rifle.windage == 1, "One click per stick deflection")
-	_check(rifle.ammo_in_mag == 5, "Magazine travels from hip to well")
+	_check(rifle.ammo_in_mag == 0, "Nothing to load at the hip")
+	_reload(camera, rifle, left, right, left_input)
 	left.position = right.position + Rifle.BOLT
 	rifle.update_pose(camera, left, right, true, true, 70)
 	left.position.z += 0.02
@@ -150,6 +152,7 @@ func _run() -> void:
 	rifle.update_pose(camera, left, right, true, true, 70)
 	_check(not rifle.supported, "Moving the hand away releases support")
 	_check(rifle.try_fire(), "Full physical stroke chambers round")
+	_second_stage(camera, rifle, left, right, left_input, right_input)
 	_tracked_hands(camera, rifle, left, right, left_input, right_input)
 	XRServer.remove_tracker(left_input)
 	XRServer.remove_tracker(right_input)
@@ -161,6 +164,54 @@ func _run() -> void:
 	if not failed:
 		print("Rifle tests passed")
 	quit(1 if failed else 0)
+
+
+func _grip(rifle: Rifle, camera: Camera3D, left: XRController3D, right: XRController3D, input: XRControllerTracker, at: Vector3, grip: float) -> void:
+	input.set_input("grip", grip)
+	left.position = rifle.global_transform * at
+	rifle.update_pose(camera, left, right, true, true, 70)
+
+
+## Take the next full magazine out of the stock and push it up into the well.
+func _reload(camera: Camera3D, rifle: Rifle, left: XRController3D, right: XRController3D, input: XRControllerTracker) -> void:
+	var rack: Vector3 = Rifle.Model.spare(rifle.spares - 1).origin
+	_grip(rifle, camera, left, right, input, rack, 0.0)
+	_grip(rifle, camera, left, right, input, rack, 1.0)
+	_check(rifle.manipulating() == "magazine" and rifle.ammo_in_mag == 0, "Magazine comes out of the stock")
+	_grip(rifle, camera, left, right, input, Rifle.MAG_WELL + Vector3.DOWN * 0.10, 1.0)
+	_check(rifle.ammo_in_mag == 0, "Not loaded until it is pushed home")
+	_grip(rifle, camera, left, right, input, Rifle.MAG_WELL, 1.0)
+	_check(rifle.ammo_in_mag == 5 and rifle.seated, "Magazine travels from the stock to the well")
+
+
+func _second_stage(camera: Camera3D, rifle: Rifle, left: XRController3D, right: XRController3D, input: XRControllerTracker, right_input: XRControllerTracker) -> void:
+	rifle.reset_stage()
+	_check(rifle.seated and rifle.ammo_in_mag == 0, "The empty magazine stays in for the next stage")
+	right.position = camera.position + Vector3(0.19, -0.12, 0.14)
+	right_input.set_input("grip", 1.0)
+	_grip(rifle, camera, left, right, input, Vector3(0, -1, 0), 0.0)
+	right_input.set_input("primary", Vector2.ZERO)
+	right.position = camera.position + Vector3(0, -0.12, -0.25)
+	_grip(rifle, camera, left, right, input, Vector3(0, -1, 0), 0.0)
+	var rack: Vector3 = Rifle.Model.spare(rifle.spares - 1).origin
+	_grip(rifle, camera, left, right, input, rack, 0.0)
+	_grip(rifle, camera, left, right, input, rack, 1.0)
+	_grip(rifle, camera, left, right, input, Rifle.MAG_WELL, 1.0)
+	_check(rifle.ammo_in_mag == 0, "A second magazine does not fit")
+	_check(rifle.hint(true).contains("old magazine"), "The hint says what to do")
+	var held := Rifle.MAG_WELL + Vector3.DOWN * 0.03
+	_grip(rifle, camera, left, right, input, held, 0.0)
+	_grip(rifle, camera, left, right, input, held, 1.0)
+	_grip(rifle, camera, left, right, input, held + Vector3.DOWN * 0.02, 1.0)
+	_check(rifle.seated, "A short tug leaves it in")
+	_grip(rifle, camera, left, right, input, held + Vector3.DOWN * 0.08, 1.0)
+	_check(not rifle.seated and rifle.manipulating() == "magazine", "The old magazine slides out")
+	_grip(rifle, camera, left, right, input, held + Vector3(-0.2, -0.2, 0), 0.0)
+	_check(rifle._loose.visible and rifle.manipulating() == "", "It drops when the hand opens")
+	for frame in 120:
+		rifle._process(STEP)
+	_check(rifle._loose.global_position.y < 0.08 and not rifle._falling(), "It lands on the mat")
+	_reload(camera, rifle, left, right, input)
 
 
 func _stand(camera: Camera3D) -> Rifle:
@@ -221,6 +272,8 @@ func _handling(camera: Camera3D) -> void:
 	for stage in 4:
 		rifle.reset_stage()
 		rifle.desktop_key(KEY_G)
+		rifle.desktop_key(KEY_L)
+		_check(rifle.ammo_in_mag == 0 and not rifle.seated, "The first press takes the old magazine out")
 		rifle.desktop_key(KEY_L)
 		_check(rifle.ammo_in_mag == 5, "Loading never runs out")
 	_check(rifle.spares == 3, "Rack refills after the last magazine")
