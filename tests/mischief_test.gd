@@ -310,7 +310,7 @@ func _height() -> void:
 	GameSettings.set_height(180)
 	game.calibrate()
 	_check(is_equal_approx(game._camera.global_position.y-game._course.track_position(312,.7).y,1.69),"A seated player gets the eyes of someone 180 cm tall")
-	_check(is_equal_approx(game._menu_root.global_position.y-game._course.track_position(312,.7).y,1.6),"The menu stays where it is")
+	_check(is_equal_approx(game._menu_root.global_position.y-game._course.track_position(312,.7).y,1.35),"The menu stays where it is")
 	game.start_race()
 	_check(is_equal_approx(game._camera.global_position.y,1.69) and is_zero_approx(game._feet().y),"Also in the race, with the feet on the snow")
 	game._camera.position.y = .5

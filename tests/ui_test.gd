@@ -137,53 +137,66 @@ func _actions() -> void:
 
 func _painting() -> void:
 	var hud: Display = game._hud
+	var wrist: Display = game._wrist_hud
 	hud.source = Callable()
+	wrist.source = Callable()
 	game._set_state(game.GameState.SKIING)
-	var ski := {"place": "P3 / 6","title": "LAP   2 / 4","progress": .4,"prompt": "","hint": "","alert": false,
+	_check(wrist.get_parent() == game._left_hand and wrist.visible,"Left-wrist VR sports watch is mounted on the left controller")
+	_check(hud.position.y < 0.0 and hud.position.z <= -1.8,"Minimal glance HUD sits comfortably below eye level, never high up")
+	var ski := {"wrist": true,"place": "P3 / 6","title": "LAP   2 / 4","progress": .4,"prompt": "","hint": "","alert": false,
 		"speed": 7.41,"bpm": 154.2,"time": 95.4,"stamina": 80.0,"grade": 4.0,"togo": 150.0}
 	var spots := []
 	for i in 6:
 		spots.append({"at": i*.17,"penalty": i == 4,"range": i == 5,"color": Color.RED,"local": i == 0})
 	var gaps := [{"label": "Maximiliana Konstantinopolous","gap": 123.4,"unit": "s","ahead": true,"color": Color.RED},
 		{"label": "BOT 2","gap": 12.0,"unit": "m","ahead": false,"color": Color.BLUE}]
-	var shoot := {"place": "TRAINING","title": "MAT   03","progress": .4,"prompt": "[B] Pull bolt   ← 12°   •   W +3","hint": "Miss   4 cm right","alert": true,
+	var shoot := {"wrist": true,"place": "TRAINING","title": "MAT   03","progress": .4,"prompt": "Pull bolt   ← 12°   •   W +3","hint": "Miss   4 cm right","alert": true,
 		"breath": .4,"settling": true,"phase": "Settled","practice": true,"impacts": [Vector2(.2,.4),Vector2(-9,3)],"rounds": [true,false],"mask": 1,"ammo": 3,"wind": -4.1}
 	var lap := {"ski": 27.0,"range": 12.0,"penalty": 8.0,"hits": 4,"elapsed": 47.0}
-	var done := {"title": "FINISH","caption": "1:35.4","rows": [lap,lap],"details": "11 m/s","results": "1   YOU   95.4 s","prompt": "M to menu"}
+	var done := {"title": "FINISH","caption": "1:35.4","rows": [lap,lap],"details": "11 m/s","results": "1   YOU   95.4 s","prompt": "Left Y for menu"}
 	var ranking := []
 	for i in 6:
 		ranking.append({"rank": i+1,"name": "SKIER %d" % i,"time": 90.0+i if i < 5 else 0.0,"gap": float(i),"color": Color.RED,"local": i == 2})
 	var states := {
-		"bare skiing": {"place": "P1 / 1","title": "","progress": 0.0,"prompt": "","hint": "","alert": false},
+		"bare skiing": {"wrist": true,"place": "P1 / 1","title": "","progress": 0.0,"prompt": "","hint": "","alert": false},
 		"skiing": ski,
 		"skate flow": ski.merged({"technique": "skate","flow": 0.85,"flow_combo": 5}),
 		"snowplow brake": ski.merged({"technique": "brake"}),
 		"map and gaps": ski.merged({"map": spots,"gaps": gaps,"drafting": true,"rhythm": 1.0}),
 		"penalty": ski.merged({"penalties": 5,"title": "PENALTY ×5","map": spots},true),
-		"countdown": ski.merged({"countdown": "3"}),
-		"go": ski.merged({"countdown": "GO"}),
-		"splash": ski.merged({"splash": {"title": "CLEAN","sub": "5 / 5","good": true}}),
-		"empty splash": ski.merged({"splash": {"title": "MISSED"}}),
+		"countdown": {"wrist": false,"countdown": "3"},
+		"go": {"wrist": false,"countdown": "GO"},
+		"splash": {"wrist": false,"splash": {"title": "CLEAN 5/5!","sub": "5 / 5","good": true}},
+		"empty splash": {"wrist": false,"splash": {"title": "MISSED"}},
 		"practice range": shoot,
-		"empty range": {"place": "P1 / 2","title": "","progress": 0.0,"prompt": "","hint": "","alert": false,"breath": 0.0},
+		"empty range": {"wrist": true,"place": "P1 / 2","title": "","progress": 0.0,"prompt": "","hint": "","alert": false,"breath": 0.0},
 		"plain finish": done,
 		"empty finish": {"title": "FINISH","rows": [],"results": ""},
 		"ranked finish": done.merged({"results_rows": ranking,"medal": "bronze","time": 92.0,"previous_best": 91.0,"hits": 8,"shots": 10}),
 		"record": done.merged({"title": "PERSONAL BEST","results_rows": ranking.slice(0,1),"rows": [lap,lap,lap,lap],"time": 90.0,"previous_best": 191.0},true),
 	}
 	for id: String in states:
-		var count := hud.repaints
-		hud.update_panel(states[id].duplicate(true))
+		var target := wrist if states[id].get("wrist", false) else hud
+		var count := target.repaints
+		target.update_panel(states[id].duplicate(true))
 		await process_frame
 		await process_frame
-		_check(hud.repaints == count+1,"Paints "+id)
-	hud.update_panel(ski.duplicate())
+		_check(target.repaints == count+1,"Paints "+id)
+	wrist.update_panel(ski.duplicate())
 	await process_frame
-	var count := hud.repaints
-	hud.update_panel(ski.merged({"speed": 7.42,"bpm": 154.3,"time": 95.8,"stamina": 80.3},true))
+	var count := wrist.repaints
+	wrist.update_panel(ski.merged({"speed": 7.42,"bpm": 154.3,"time": 95.8,"stamina": 80.3},true))
 	await process_frame
-	_check(hud.repaints == count,"Changes too small to read do not repaint")
+	_check(wrist.repaints == count,"Changes too small to read do not repaint")
+	# Minimal glance HUD ignores telemetry-only changes so it stays crisp and zero-overhead.
+	hud.update_panel({"wrist": false,"prompt": "","hint": "","speed": 5.0,"bpm": 120.0})
+	await process_frame
+	count = hud.repaints
+	hud.update_panel({"wrist": false,"prompt": "","hint": "","speed": 11.0,"bpm": 175.0})
+	await process_frame
+	_check(hud.repaints == count,"Minimal glance HUD ignores background telemetry ticks")
 	game._menu()
+	_check(not wrist.visible,"Wrist watch hides in menu")
 	var menu := game._menu_root
 	for page: String in Menu.PAGES:
 		menu.open(page)
