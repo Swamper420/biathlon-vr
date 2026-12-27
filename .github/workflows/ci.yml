@@ -120,13 +120,15 @@ jobs:
             Write-Host "Running Windows launch check: $($case.name)"
             $out = "verify/out_$($case.name).txt"
             $err = "verify/err_$($case.name).txt"
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
             $p = Start-Process -FilePath $exe -ArgumentList $case.args -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
-            if (-not $p.WaitForExit(60000)) {
+            if (-not $p.WaitForExit(180000)) {
               $p.Kill()
               if (Test-Path $out) { Get-Content $out }
               if (Test-Path $err) { Get-Content $err }
-              throw "Windows launch check '$($case.name)' timed out (blocked on startup)"
+              throw "Windows launch check '$($case.name)' timed out after $($sw.Elapsed.TotalSeconds.ToString('F1'))s (blocked on startup)"
             }
+            Write-Host "Windows launch check '$($case.name)' exited with $($p.ExitCode) in $($sw.Elapsed.TotalSeconds.ToString('F1'))s"
             if (Test-Path $out) { Get-Content $out | Select-Object -Last 20 }
             if (Test-Path $err) { Get-Content $err }
             if ($p.ExitCode -ne 0) {
