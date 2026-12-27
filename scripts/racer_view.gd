@@ -55,6 +55,8 @@ static var _diagonal_foot := _bake(DIAGONAL_FOOT)
 static var _dice := RandomNumberGenerator.new()
 
 var body := Node3D.new()
+## Names floating over racers are a race aid.
+static var tags := false
 var tag := Label3D.new()
 var rig: Skeleton3D
 var local: bool
@@ -1032,8 +1034,8 @@ func _name(s: Dictionary) -> void:
 			tag.text = text
 	# Rebuilding a caption is costly, so fade in coarse steps.
 	var step := roundi(show * 8)
-	if step != _tag_step:
+	if step != _tag_step or (tag.visible and not tags):
 		_tag_step = step
-		tag.visible = step > 0 and not tag.text.is_empty()
+		tag.visible = tags and step > 0 and not tag.text.is_empty()
 		tag.modulate.a = step / 8.0
 		tag.outline_modulate.a = step / 8.0

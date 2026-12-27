@@ -11,8 +11,8 @@ const SHOOTING := 2  # GameState
 ## Random pitch spread for sounds which repeat all race long.
 const SPREAD := {
 	"ski_push": .05, "pole_plant": .07, "step": .06, "bolt_cycle": .025, "bolt_open": .03, "bolt_close": .03,
-	"rifle_shot": .02, "target_hit": .012, "target_miss": .08, "inhale": .05, "exhale": .05, "pass": .08,
-	"bump": .06, "poles": .05, "mag_in": .03,
+	"rifle_shot": .02, "smg_shot": .04, "smg_pickup": .03, "stow": .05, "target_hit": .012, "target_miss": .08,
+	"inhale": .05, "exhale": .05, "pass": .08, "bump": .06, "poles": .05, "mag_in": .03,
 }
 
 var _bank := Bank.new()
@@ -38,7 +38,7 @@ func _ready() -> void:
 	_rng.randomize()
 	_ensure_buses()
 	apply_settings()
-	for i in range(10):
+	for i in range(14):
 		var player := AudioStreamPlayer.new()
 		player.bus = "SFX"
 		add_child(player)
@@ -112,6 +112,8 @@ func play(sfx_name: String, volume_db: float = -3.0, pitch_scale: float = 1.0) -
 	player.play()
 	if sfx_name == "rifle_shot":
 		_shot_duck = 1.0
+	elif sfx_name == "smg_shot":
+		_shot_duck = maxf(_shot_duck, 0.55)
 
 
 ## Same as play, positioned in the world and late by its travel time.
@@ -123,6 +125,7 @@ func play_at(sfx_name: String, pos: Vector3, volume_db: float = -3.0, pitch_scal
 
 ## Read volumes from GameSettings. A squared ratio makes each step sound even.
 func apply_settings() -> void:
+	_music.scored = GameSettings.value("race_aids") == 1
 	for entry: Array in [["master","Master"],["music","Music"],["crowd","Crowd"]]:
 		var ratio := GameSettings.ratio(entry[0])
 		var index := AudioServer.get_bus_index(entry[1])

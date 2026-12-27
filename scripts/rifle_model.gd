@@ -1,6 +1,6 @@
 extends RefCounted
-## The rifle's appearance: one rigged mesh, authored in the firing hand's frame.
-## Barrel along -Z, bore at y .045. Dimensions follow biathlon_rifle.gd.
+## Anschütz 1827F Fortner Olympic Biathlon Rifle: one high-detail rigged mesh,
+## authored in the firing hand's frame. Barrel along -Z, bore at y .045.
 
 const Forge = preload("res://scripts/mesh_forge.gd")
 const BONES := ["body", "rear", "elevation", "windage", "bolt", "trigger", "front_flap", "rear_flap",
@@ -11,35 +11,44 @@ const FRONT_HINGE := Vector3(0, -0.0185, -0.018) # Folds down, out of the sight 
 const REAR_HINGE := Vector3(-0.0185, 0, -0.012)
 const HANDLE := 0.052 # Knob to pivot.
 
-const WALNUT := Color("a86334")
-const BIRCH := Color("d6a46c")
-const STEEL := Color("c3ccd6")
-const BLUED := Color("1f2b3a")
-const DARK := Color("26303d")
-const RUBBER := Color("151b26")
-const GOLD := Color("f2a832")
-const MINT := Color("22e6b3")
-const NAVY := Color("173a63")
+# Oiled walnut, blued and stainless steel, black anodised aluminium and rubber. GOLD and MINT
+# name the small accent parts, which are plain anodised aluminium on a real rifle.
+const WALNUT := Color("6e4429")
+const BIRCH := Color("8a6a48")
+const ESPRESSO := Color("3a2418")
+const CARBON := Color("1b1c1f")
+const STEEL := Color("85898d")
+const BLUED := Color("33363c")
+const GUNMETAL := Color("3d4045")
+const DARK := Color("2a2c30")
+const RUBBER := Color("161719")
+const GOLD := Color("3b3e43")
+const BRASS := Color("b08a45")
+const MINT := Color("55585d")
+const NAVY := Color("1c1e22")
+const ARCTIC := Color("c4c7c9")
 
 static var _finish: ShaderMaterial
 var forge := Forge.new()
 
 
-## One material for the rifle and the gloves.
+## One material shared by the rifle, SMG, and alpine gloves.
 static func finish() -> ShaderMaterial:
 	if not _finish:
 		var noise := FastNoiseLite.new()
-		noise.frequency = .045
-		noise.fractal_octaves = 2
-		var figure := noise.get_seamless_image(64, 64)
+		noise.frequency = .038
+		noise.fractal_octaves = 3
+		noise.fractal_lacunarity = 2.15
+		var figure := noise.get_seamless_image(128, 128)
 		figure.generate_mipmaps()
 		_finish = ShaderMaterial.new()
 		_finish.shader = preload("res://scripts/rifle.gdshader")
 		_finish.set_shader_parameter("figure", ImageTexture.create_from_image(figure))
+		_finish.set_shader_parameter("weave", preload("res://assets/cloth/weave.png"))
 	return _finish
 
 
-## Where a spare rests in the right side of the fore-end.
+## Where a spare rests in the right side of the fore-end cassette.
 static func spare(index: int) -> Transform3D:
 	return Transform3D(Basis(Vector3.BACK, .30) * Basis(Vector3.UP, PI * .5), Vector3(.031, -.034, -.170 - index * .0225))
 
@@ -75,15 +84,42 @@ static func soft_rim() -> MeshInstance3D:
 	return rim
 
 
-## A dim cone of burning powder, about as large as a fist.
+## A .22 burns out long before the muzzle. What little glows shows only at night.
 static func flash() -> MeshInstance3D:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 3:
-		var side := Vector3.RIGHT.rotated(Vector3.BACK, PI * i / 3.0)
+	# Outer warm orange-amber blast petals (4 crossed blades).
+	for i in 4:
+		var side := Vector3.RIGHT.rotated(Vector3.BACK, PI * i / 4.0)
 		for point: Vector2 in [Vector2(-1, 0), Vector2(0, 1), Vector2(1, 0)]:
-			surface.set_color(Color("ffc56b", .55 if point.y == 0 else 0.0))
-			surface.add_vertex(side * point.x * .026 + Vector3.FORWARD * point.y * .085)
+			surface.set_color(Color("ff9e3d", .07 if point.y == 0 else 0.0))
+			surface.add_vertex(side * point.x * .030 + Vector3.FORWARD * point.y * .105)
+	# Hot white-gold inner core lance (3 crossed blades).
+	for i in 3:
+		var side := Vector3.RIGHT.rotated(Vector3.BACK, PI * i / 3.0 + .26)
+		for point: Vector2 in [Vector2(-1, 0), Vector2(0, 1), Vector2(1, 0)]:
+			surface.set_color(Color("fff6d6", .12 if point.y == 0 else 0.0))
+			surface.add_vertex(side * point.x * .014 + Vector3.FORWARD * point.y * .058)
+	# Radial muzzle star flare right at the crown.
+	for i in 6:
+		var a0 := TAU * i / 6.0
+		var a1 := a0 + TAU / 12.0
+		var a2 := a0 - TAU / 12.0
+		var tip := Vector3(cos(a0), sin(a0), -.004) * .028
+		var p1 := Vector3(cos(a1), sin(a1), -.002) * .005
+		var p2 := Vector3(cos(a2), sin(a2), -.002) * .005
+		surface.set_color(Color("fff0ba", .10))
+		surface.add_vertex(Vector3(0, 0, -.002))
+		surface.set_color(Color("ffae42", 0.0))
+		surface.add_vertex(tip)
+		surface.set_color(Color("ffd980", .06))
+		surface.add_vertex(p1)
+		surface.set_color(Color("fff0ba", .10))
+		surface.add_vertex(Vector3(0, 0, -.002))
+		surface.set_color(Color("ffd980", .06))
+		surface.add_vertex(p2)
+		surface.set_color(Color("ffae42", 0.0))
+		surface.add_vertex(tip)
 	var burst := MeshInstance3D.new()
 	burst.mesh = surface.commit()
 	burst.material_override = _glow(BaseMaterial3D.BLEND_MODE_ADD)
@@ -91,21 +127,28 @@ static func flash() -> MeshInstance3D:
 	return burst
 
 
+## Sculpted .22 LR rimfire brass casings with distinct flanged rim & hollow mouth.
 static func casings(count: int) -> MultiMeshInstance3D:
-	var brass := CylinderMesh.new()
-	brass.top_radius = .0036
-	brass.bottom_radius = .0040
-	brass.height = .0165
-	brass.radial_segments = 8
-	brass.rings = 0
+	var f := Forge.new()
+	f.paint(BRASS, .92, .22)
+	var frame := Transform3D(Basis(Vector3.RIGHT, PI * .5), Vector3(0, -.0082, 0))
+	f.lathe(frame, PackedVector2Array([
+		Vector2(0.0, .0038),
+		Vector2(.0011, .0038),
+		Vector2(.0013, .0029),
+		Vector2(.0158, .00285),
+		Vector2(.0165, .00265),
+		Vector2(.0165, .0022),
+		Vector2(.0130, .0022)
+	]), 12)
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("e2ab43")
-	material.metallic = .8
-	material.roughness = .28
+	material.albedo_color = BRASS
+	material.metallic = .90
+	material.roughness = .22
 	var pool := MultiMeshInstance3D.new()
 	pool.multimesh = MultiMesh.new()
 	pool.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	pool.multimesh.mesh = brass
+	pool.multimesh.mesh = f.commit(false)
 	pool.multimesh.instance_count = count
 	pool.material_override = material
 	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -130,7 +173,7 @@ func _at(origin: Vector3, basis := Basis.IDENTITY) -> Transform3D:
 
 
 # Rows are distance z, middle y, half width, half height, squareness, base taper.
-func _body(rows: Array, sides := 18, tints := PackedColorArray()) -> void:
+func _body(rows: Array, sides := 22, tints := PackedColorArray()) -> void:
 	var rings: Array[PackedVector3Array] = []
 	for row: Array in rows:
 		rings.append(Forge.section(Vector3(0, row[1], row[0]), Vector3.RIGHT * row[2], Vector3.UP * row[3], sides, row[4], row[5]))
@@ -138,238 +181,394 @@ func _body(rows: Array, sides := 18, tints := PackedColorArray()) -> void:
 
 
 func _stock() -> void:
-	forge.paint(WALNUT, 0, .34, 1)
-	# Slim contoured fore-end with laminated birch/walnut tonal transitions, swelling into palm rest below the action.
-	var stock_rows := [[-.445, .010, .006, .006, 2.4, 1.0], [-.442, .010, .015, .013, 2.6, .9], [-.425, .007, .0215, .019, 3.0, .85],
-		[-.36, .003, .0245, .024, 3.2, .80], [-.27, .002, .0250, .026, 3.4, .80], [-.20, .001, .0255, .028, 3.6, .84],
-		[-.165, -.003, .0265, .032, 3.8, .88], [-.085, -.003, .0265, .032, 3.8, .88], [-.055, .003, .0258, .025, 3.6, .86],
-		[-.015, .004, .0245, .024, 3.2, .84], [.02, .003, .0225, .024, 2.9, .86], [.055, -.003, .0195, .022, 2.6, .92],
-		[.09, -.013, .0180, .021, 2.5, .95], [.13, -.023, .0172, .021, 2.6, .92], [.17, -.028, .0168, .022, 2.8, .88],
-		[.23, -.031, .0165, .025, 3.0, .84], [.30, -.035, .0165, .031, 3.0, .82], [.335, -.038, .0165, .036, 3.0, .82]]
+	forge.paint(WALNUT, 0, .40, 1)
+	# Sculpted laminated Anschütz 1827F fore-end -> palm-rest swell -> tapered wrist -> buttstock.
+	var stock_rows := [
+		[-.455, .012, .006, .006, 2.3, 1.0],
+		[-.449, .011, .016, .0135, 2.7, .92],
+		[-.430, .008, .022, .0195, 3.1, .86],
+		[-.375, .003, .0248, .0245, 3.4, .82],
+		[-.285, .002, .0254, .0265, 3.6, .80],
+		[-.210, .001, .0258, .0285, 3.8, .84],
+		[-.168, -.0035, .0270, .0330, 4.0, .88],
+		[-.085, -.0035, .0270, .0330, 4.0, .88],
+		[-.052, .003, .0260, .0255, 3.6, .86],
+		[-.012, .004, .0242, .0240, 3.2, .84],
+		[.022, .002, .0220, .0235, 2.9, .86],
+		[.058, -.004, .0192, .0215, 2.6, .92],
+		[.094, -.014, .0178, .0210, 2.5, .95],
+		[.135, -.024, .0170, .0215, 2.6, .92],
+		[.178, -.029, .0168, .0230, 2.8, .88],
+		[.240, -.032, .0168, .0265, 3.0, .84],
+		[.305, -.036, .0168, .0325, 3.1, .82],
+		[.338, -.039, .0168, .0375, 3.2, .82]]
 	var stock_tints := PackedColorArray()
 	for i in stock_rows.size():
 		var t := float(i) / float(stock_rows.size() - 1)
-		stock_tints.append(WALNUT.lerp(BIRCH, 0.28 * sin(t * PI * 3.0) * 0.5 + 0.16))
-	_body(stock_rows, 20, stock_tints)
-	# Ergonomic contoured pistol grip with palm swell & stippled side panels.
+		var wave := 0.5 + 0.5 * sin(t * PI * 4.0)
+		stock_tints.append(WALNUT.lerp(BIRCH, 0.34 * wave).lerp(ESPRESSO, 0.16 * (1.0 - wave)))
+	_body(stock_rows, 24, stock_tints)
+
+	# Carbon-fiber accent flank inlays along the action & fore-end.
+	forge.paint(CARBON, .22, .42)
+	for side in [-1, 1]:
+		forge.smooth_box(_at(Vector3(side * .0252, .004, -.315)), Vector3(.0022, .0145, .210), .0010, 10, 3.5)
+	# Scalloped snow-grip ventilation ports along both fore-end flanks.
+	forge.paint(RUBBER, .05, .82)
+	for z in [-.395, -.358, -.321, -.284, -.247]:
+		for side in [-1, 1]:
+			forge.smooth_box(_at(Vector3(side * .0259, .004, z)), Vector3(.0016, .0070, .024), .0007, 8, 3.2)
+	# Twin Nordic gold accent pinstripes above the fore-end scallop.
+	forge.paint(GOLD, .75, .26)
+	for side in [-1, 1]:
+		forge.box(_at(Vector3(side * .0252, .0142, -.315)), Vector3(.0014, .0024, .205), .0004)
+
+	# Ergonomic contoured thumbhole pistol grip with palm swell & thumb shelf.
+	forge.paint(WALNUT, 0, .40, 1)
 	var grip: Array[PackedVector3Array] = []
-	for row: Array in [[.004, .021, .0155, .024], [-.018, .025, .0150, .0225], [-.036, .031, .0182, .0235], [-.056, .038, .0198, .0248],
-			[-.076, .046, .0182, .0240], [-.094, .052, .0174, .0252], [-.104, .056, .0195, .0292], [-.108, .058, .0150, .0240]]:
-		grip.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3(0, .25, 1).normalized() * row[3], 16, 2.5))
+	for row: Array in [
+		[.004, .020, .0158, .0245],
+		[-.016, .024, .0152, .0228],
+		[-.034, .030, .0190, .0240],
+		[-.056, .038, .0210, .0255],
+		[-.076, .046, .0188, .0245],
+		[-.094, .052, .0178, .0256],
+		[-.105, .057, .0200, .0295],
+		[-.110, .059, .0155, .0245]]:
+		grip.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3(0, .25, 1).normalized() * row[3], 18, 2.5))
 	forge.upright = true
 	forge.loft(grip)
 	forge.upright = false
-	# Dark stippled rubber palm grip inlay on both sides of the pistol grip.
+
+	# Stippled dark rubber palm-swell inlays + carbon grip cap with gold medallion.
 	forge.paint(RUBBER, 0.0, .88)
 	for side in [-1, 1]:
-		forge.smooth_box(_at(Vector3(side * .0175, -.054, .039), Basis(Vector3.RIGHT, .36)), Vector3(.0035, .052, .024), .0014, 10, 3.2)
-	# Lower strut leaves a thumbhole and carries the hook side of the butt.
-	forge.paint(WALNUT, 0, .34, 1)
+		forge.smooth_box(_at(Vector3(side * .0185, -.054, .039), Basis(Vector3.RIGHT, .36)), Vector3(.0038, .054, .025), .0015, 12, 3.2)
+	forge.paint(CARBON, .25, .44)
+	forge.smooth_box(_at(Vector3(0, -.109, .059), Basis(Vector3.RIGHT, .25)), Vector3(.032, .005, .048), .0016, 12, 3.0)
+	forge.paint(GOLD, .78, .24)
+	forge.cylinder(_at(Vector3(0, -.112, .059), Basis(Vector3.RIGHT, -PI * .5 + .25)), .0016, .0065, .0065, 14)
+
+	# Lower thumbhole strut carrying the butt-hook assembly.
+	forge.paint(WALNUT, 0, .40, 1)
 	var strut: Array[PackedVector3Array] = []
-	for row: Array in [[.055, -.096, .0125, .009], [.10, -.099, .0110, .0085], [.17, -.099, .0105, .0085], [.25, -.092, .0115, .011], [.335, -.080, .0135, .021]]:
-		strut.append(Forge.section(Vector3(0, row[1], row[0]), Vector3.RIGHT * row[2], Vector3.UP * row[3], 12, 2.8))
+	for row: Array in [
+		[.056, -.097, .0128, .0095],
+		[.105, -.100, .0112, .0088],
+		[.175, -.100, .0108, .0088],
+		[.255, -.093, .0118, .0115],
+		[.338, -.081, .0138, .0215]]:
+		strut.append(Forge.section(Vector3(0, row[1], row[0]), Vector3.RIGHT * row[2], Vector3.UP * row[3], 14, 2.8))
 	forge.loft(strut)
-	# Anschutz-style aluminum fore-end accessory rail, hand stop & sling swivel studs.
-	forge.paint(BLUED, .84, .30)
-	forge.smooth_box(_at(Vector3(0, -.0255, -.315)), Vector3(.017, .007, .205), .0018, 12, 4.0)
-	forge.smooth_box(_at(Vector3(0, -.031, -.405)), Vector3(.030, .010, .018), .0025, 12, 3.5)
-	forge.paint(GOLD, .68, .28)
-	forge.lathe(_at(Vector3(0, -.036, -.405), Basis(Vector3.RIGHT, -PI * .5)), PackedVector2Array([Vector2(0, .0065), Vector2(.002, .0065)]), 12)
+
+	# Full-length CNC UIT aluminum accessory rail & snow-grip handstop.
+	forge.paint(BLUED, .88, .28)
+	forge.smooth_box(_at(Vector3(0, -.0262, -.315)), Vector3(.0185, .0075, .215), .0018, 12, 4.2)
+	forge.paint(STEEL, .94, .20)
+	forge.box(_at(Vector3(0, -.0298, -.315)), Vector3(.0075, .0018, .205), .0004)
+	# Ergonomic handstop with knurled gold lock wheel.
+	forge.paint(DARK, .84, .30)
+	forge.smooth_box(_at(Vector3(0, -.0325, -.405)), Vector3(.032, .0115, .020), .0028, 14, 3.4)
+	forge.paint(RUBBER, 0.0, .86)
+	forge.smooth_box(_at(Vector3(0, -.034, -.396)), Vector3(.026, .010, .006), .0018, 10, 3.0)
+	forge.paint(GOLD, .78, .24)
+	forge.fluted(_at(Vector3(0, -.0375, -.405), Basis(Vector3.RIGHT, -PI * .5)), 0.0, .0045, .0078, .0068, 12)
+
 	# Front & rear machined steel sling swivel studs with rings.
-	forge.paint(STEEL, .92, .22)
-	for stud_pos: Vector3 in [Vector3(0, -.031, -.428), Vector3(0, -.098, .285)]:
-		forge.cylinder(_at(stud_pos, Basis(Vector3.RIGHT, -PI * .5)), .008, .0038, .0032, 10, .0008)
-		forge.ring(_at(stud_pos + Vector3(0, -.009, 0), Basis(Vector3.UP, PI * .5)), .0032, .0050, .0022, 14)
-	# Slim gold & birch contrast inlays plus ventilation slots along both fore-end flanks.
-	forge.paint(GOLD, .62, .32)
-	for side in [-1, 1]:
-		forge.box(_at(Vector3(side * .0247, .0125, -.31)), Vector3(.0015, .003, .19), .0005)
-	forge.paint(RUBBER, 0.1, .75)
-	for z in [-.38, -.345, -.31, -.275, -.24]:
-		for side in [-1, 1]:
-			forge.smooth_box(_at(Vector3(side * .0248, .002, z)), Vector3(.0020, .0075, .022), .0008, 8, 3.0)
-	# Rack for the spare magazines.
-	forge.paint(BLUED, .78, .36)
-	forge.smooth_box(_at(Vector3(.027, -.014, -.2035), Basis(Vector3.BACK, .30)), Vector3(.009, .008, .100), .002, 10, 4.0)
-	forge.box(_at(Vector3(.0275, -.040, -.2035), Basis(Vector3.BACK, .30)), Vector3(.004, .006, .100), .0015)
+	forge.paint(STEEL, .94, .20)
+	for stud_pos: Vector3 in [Vector3(0, -.031, -.432), Vector3(0, -.099, .285)]:
+		forge.cylinder(_at(stud_pos, Basis(Vector3.RIGHT, -PI * .5)), .0085, .0040, .0034, 12, .0008)
+		forge.ring(_at(stud_pos + Vector3(0, -.0095, 0), Basis(Vector3.UP, PI * .5)), .0034, .0052, .0024, 16)
+
+	# CNC-machined 4-slot spare magazine cassette on the right fore-end flank.
+	forge.paint(BLUED, .86, .30)
+	forge.smooth_box(_at(Vector3(.0272, -.014, -.2035), Basis(Vector3.BACK, .30)), Vector3(.010, .009, .104), .0022, 12, 4.0)
+	forge.smooth_box(_at(Vector3(.0278, -.040, -.2035), Basis(Vector3.BACK, .30)), Vector3(.0045, .0065, .104), .0015, 10, 4.0)
+	forge.paint(GOLD, .76, .26)
+	forge.box(_at(Vector3(.0322, -.014, -.2035), Basis(Vector3.BACK, .30)), Vector3(.0012, .0022, .096), .0004)
 
 
 func _butt() -> void:
-	# Cheek piece floats on two posts so its height can be set.
-	forge.paint(STEEL, .9, .24)
+	# Adjustable cheekpiece on twin vertical stainless guide posts with knurled thumbwheel.
+	forge.paint(STEEL, .94, .20)
 	for z in [.222, .292]:
-		forge.lathe(_at(Vector3(0, -.012, z), Basis(Vector3.RIGHT, PI * .5)), PackedVector2Array([Vector2(0, .0048), Vector2(.030, .0048)]), 10)
-	forge.paint(WALNUT, 0, .34, 1)
-	_body([[.192, .015, .010, .006, 2.6, 1.0], [.197, .018, .0165, .0105, 2.8, 1.0], [.225, .021, .0200, .0135, 3.0, .95],
-		[.285, .021, .0205, .0135, 3.0, .95], [.314, .018, .0165, .0105, 2.8, 1.0], [.319, .015, .010, .006, 2.6, 1.0]], 16)
-	forge.paint(RUBBER, 0, .85)
-	_body([[.200, .029, .012, .0035, 2.8, 1.2], [.228, .0325, .0165, .0045, 3.0, 1.2], [.282, .0325, .0168, .0045, 3.0, 1.2], [.311, .029, .012, .0035, 2.8, 1.2]], 14)
-	# Butt plate on two rods, rubber pad and an adjustable hook.
-	forge.paint(STEEL, .9, .24)
+		forge.cylinder(_at(Vector3(0, -.014, z), Basis(Vector3.RIGHT, PI * .5)), .034, .0050, .0050, 14, .0006)
+	forge.paint(GOLD, .75, .26)
+	forge.fluted(_at(Vector3(.016, -.004, .257), Basis(Vector3.UP, -PI * .5)), -.003, .005, .0075, .0065, 12)
+	forge.paint(WALNUT, 0, .40, 1)
+	_body([
+		[.190, .014, .010, .006, 2.6, 1.0],
+		[.196, .018, .0170, .0110, 2.8, 1.0],
+		[.225, .022, .0210, .0140, 3.0, .95],
+		[.285, .022, .0212, .0140, 3.0, .95],
+		[.315, .018, .0170, .0110, 2.8, 1.0],
+		[.321, .014, .010, .006, 2.6, 1.0]], 20)
+	# Soft contoured rubber cheek pad on top of cheekpiece.
+	forge.paint(RUBBER, 0.0, .86)
+	_body([
+		[.199, .0295, .0125, .0038, 2.8, 1.2],
+		[.228, .0335, .0172, .0048, 3.0, 1.2],
+		[.282, .0335, .0175, .0048, 3.0, 1.2],
+		[.312, .0295, .0125, .0038, 2.8, 1.2]], 16)
+
+	# Aluminum spacer plates on twin chrome rods + ventilated contoured rubber recoil pad.
+	forge.paint(STEEL, .94, .20)
 	for y in [-.028, -.082]:
-		forge.lathe(_at(Vector3(0, y, .366)), PackedVector2Array([Vector2(0, .0045), Vector2(.036, .0045)]), 10)
-	forge.paint(DARK, .8, .34)
-	forge.box(_at(Vector3(0, -.055, .366)), Vector3(.026, .118, .007), .0025)
-	forge.paint(RUBBER, 0, .88)
-	var pad: Array[PackedVector3Array] = []
-	for row: Array in [[.009, .374, .013], [.003, .377, .0165], [-.02, .3725, .0175], [-.055, .369, .0175], [-.09, .3725, .0175], [-.113, .378, .0165], [-.119, .377, .013]]:
-		pad.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3.BACK * .0095, 12, 3.2))
-	forge.loft(pad)
+		forge.cylinder(_at(Vector3(0, y, .368)), .038, .0048, .0048, 14, .0006)
+	forge.paint(DARK, .86, .28)
+	forge.smooth_box(_at(Vector3(0, -.055, .354)), Vector3(.027, .118, .006), .002, 12, 4.0)
 	forge.paint(STEEL, .92, .22)
-	forge.sweep(PackedVector3Array([Vector3(0, -.108, .368), Vector3(0, -.128, .372), Vector3(0, -.142, .388), Vector3(0, -.143, .412), Vector3(0, -.132, .432)]), .0075, .0035, Vector3.RIGHT)
-	forge.paint(GOLD, .6, .32)
-	forge.lathe(_at(Vector3(.0135, -.031, .352), Basis(Vector3.UP, -PI * .5)), PackedVector2Array([Vector2(-.002, .0068), Vector2(.005, .0068), Vector2(.0065, .0055)]), 12)
+	forge.smooth_box(_at(Vector3(0, -.055, .361)), Vector3(.026, .116, .0035), .0014, 12, 4.0)
+	forge.paint(DARK, .86, .28)
+	forge.smooth_box(_at(Vector3(0, -.055, .367)), Vector3(.027, .120, .0065), .002, 12, 4.0)
+	forge.paint(RUBBER, 0.0, .90)
+	var pad: Array[PackedVector3Array] = []
+	for row: Array in [
+		[.010, .375, .0135],
+		[.003, .3785, .0170],
+		[-.020, .3735, .0180],
+		[-.055, .370, .0180],
+		[-.090, .3735, .0180],
+		[-.114, .379, .0170],
+		[-.120, .378, .0135]]:
+		pad.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3.BACK * .0105, 16, 3.2))
+	forge.loft(pad)
+	# Ribbed ventilation slots on buttpad flanks.
+	forge.paint(CARBON, .1, .75)
+	for y in [-.095, -.075, -.055, -.035, -.015]:
+		for side in [-1, 1]:
+			forge.box(_at(Vector3(side * .0178, y, .376)), Vector3(.0016, .0045, .012), .0005)
+	# Adjustable curved stainless steel biathlon butt-hook + gold lock dial.
+	forge.paint(STEEL, .94, .20)
+	forge.sweep(PackedVector3Array([
+		Vector3(0, -.108, .369),
+		Vector3(0, -.129, .373),
+		Vector3(0, -.143, .390),
+		Vector3(0, -.144, .414),
+		Vector3(0, -.132, .434)]), .0078, .0038, Vector3.RIGHT, 10, 4)
+	forge.paint(GOLD, .75, .26)
+	forge.fluted(_at(Vector3(.014, -.031, .354), Basis(Vector3.UP, -PI * .5)), -.002, .006, .0072, .0062, 12)
 
 
 func _harness() -> void:
-	# Two carrying loops hang on the left of the stock.
-	forge.paint(NAVY, 0, .82)
-	forge.sweep(PackedVector3Array([Vector3(-.023, .006, -.215), Vector3(-.034, -.006, -.17), Vector3(-.043, -.058, -.07), Vector3(-.042, -.088, .03),
-		Vector3(-.036, -.078, .13), Vector3(-.026, -.045, .20), Vector3(-.018, -.034, .235)]), .0115, .0014, Vector3.UP, 6, 4)
-	forge.paint(Color("e9f2f8"), 0, .8)
-	forge.sweep(PackedVector3Array([Vector3(-.0235, -.002, -.19), Vector3(-.036, -.04, -.12), Vector3(-.047, -.105, -.02), Vector3(-.046, -.142, .08),
-		Vector3(-.038, -.128, .20), Vector3(-.026, -.082, .30), Vector3(-.017, -.05, .325)]), .0095, .0014, Vector3.UP, 6, 4)
-	forge.paint(GOLD, .5, .4)
-	for at: Vector3 in [Vector3(-.0235, .004, -.205), Vector3(-.0175, -.034, .235), Vector3(-.0170, -.048, .322)]:
-		forge.box(_at(at), Vector3(.007, .016, .020), .002)
+	# Biathlon harness rail + dual carrying straps along the left side of the stock.
+	forge.paint(DARK, .86, .30)
+	forge.smooth_box(_at(Vector3(-.022, -.022, .065), Basis(Vector3.RIGHT, -.14)), Vector3(.0045, .011, .530), .0014, 10, 4.0)
+	forge.paint(NAVY, 0.0, .82)
+	forge.sweep(PackedVector3Array([
+		Vector3(-.023, .006, -.215), Vector3(-.034, -.006, -.17), Vector3(-.044, -.058, -.07),
+		Vector3(-.043, -.089, .03), Vector3(-.036, -.078, .13), Vector3(-.026, -.045, .20),
+		Vector3(-.018, -.034, .235)]), .0120, .0016, Vector3.UP, 8, 4)
+	forge.paint(ARCTIC, 0.0, .78)
+	forge.sweep(PackedVector3Array([
+		Vector3(-.0235, -.002, -.19), Vector3(-.036, -.040, -.12), Vector3(-.048, -.106, -.02),
+		Vector3(-.047, -.143, .08), Vector3(-.038, -.129, .20), Vector3(-.026, -.082, .30),
+		Vector3(-.017, -.050, .325)]), .0098, .0016, Vector3.UP, 8, 4)
+	# Machined gold harness clamps & sling keepers.
+	forge.paint(GOLD, .76, .28)
+	for at: Vector3 in [Vector3(-.0238, .004, -.205), Vector3(-.0178, -.034, .235), Vector3(-.0172, -.048, .322)]:
+		forge.smooth_box(_at(at), Vector3(.0075, .017, .021), .002, 10, 4.0)
 
 
 func _action() -> void:
-	forge.paint(Color("8d99a8"), .88, .30)
-	_body([[-.168, .042, .0150, .0165, 2.6, 1.0], [-.164, .042, .0172, .0185, 3.0, 1.0], [-.02, .042, .0174, .0187, 3.4, 1.0],
-		[.060, .042, .0172, .0185, 3.2, 1.0], [.071, .041, .0155, .0165, 2.8, 1.0]], 20)
-	# Ejection port, bolt raceway and a row of machined lightening cuts.
-	forge.paint(RUBBER, .3, .6)
-	forge.box(_at(Vector3(.0168, .046, -.055)), Vector3(.0022, .0135, .062), .0008)
-	forge.box(_at(Vector3(.0168, .045, .020)), Vector3(.0022, .0065, .088), .0008)
-	for z in [-.148, -.136, -.124, -.112]:
-		for side in [-1, 1]:
-			forge.box(_at(Vector3(side * .0168, .044, z), Basis(Vector3.RIGHT, .3)), Vector3(.0022, .016, .0045), .0008)
-	forge.box(_at(Vector3(-.0170, .046, .005)), Vector3(.0016, .003, .10), .0006)
-	forge.paint(MINT, 0, .5)
-	forge.box(_at(Vector3(-.0172, .036, -.055)), Vector3(.0015, .0022, .060), .0005)
-	# Sight rail with cross slots.
-	forge.paint(DARK, .75, .36)
-	forge.box(_at(Vector3(0, .0615, -.045)), Vector3(.0135, .0055, .215), .0012)
-	forge.paint(RUBBER, .3, .7)
-	for i in 9:
-		forge.box(_at(Vector3(0, .0640, -.140 + i * .017)), Vector3(.0137, .0012, .0045), .0004)
-	# Shroud with a cocking indicator, the closest metal to the eye.
-	forge.paint(DARK, .8, .30)
-	forge.lathe(_at(Vector3(0, .043, .070)), PackedVector2Array([Vector2(-.015, .0085), Vector2(-.013, .0118), Vector2(-.006, .0132), Vector2(.002, .0132)]), 20)
+	# Precision CNC-machined chamfered receiver in blued/satin gunmetal steel.
+	forge.paint(GUNMETAL, .90, .26)
+	_body([
+		[-.170, .042, .0148, .0164, 2.8, 1.0],
+		[-.165, .042, .0176, .0188, 3.6, 1.0],
+		[-.020, .042, .0178, .0190, 3.8, 1.0],
+		[.060, .042, .0176, .0188, 3.6, 1.0],
+		[.072, .041, .0156, .0166, 2.8, 1.0]], 24)
+	# Beveled ejection port recess with gleaming stainless steel bolt carrier face inside.
+	forge.paint(RUBBER, .30, .62)
+	forge.box(_at(Vector3(.0170, .046, -.055)), Vector3(.0024, .0142, .064), .0008)
 	forge.paint(STEEL, .95, .18)
-	forge.ring(_at(Vector3(0, .043, .0765)), .0115, .0136, .0016, 20)
-	# Magazine well and trigger housing.
-	forge.paint(DARK, .7, .38)
-	forge.box(_at(Vector3(0, -.032, -.115)), Vector3(.046, .012, .068), .003)
-	forge.box(_at(Vector3(0, -.018, -.038)), Vector3(.018, .014, .070), .002)
-	forge.sweep(PackedVector3Array([Vector3(0, -.018, .002), Vector3(0, -.040, .000), Vector3(0, -.0535, -.018), Vector3(0, -.0545, -.045), Vector3(0, -.046, -.068), Vector3(0, -.034, -.080)]),
-		.0065, .0016, Vector3.RIGHT)
+	forge.box(_at(Vector3(.0165, .046, -.055)), Vector3(.0016, .0108, .054), .0005)
+	# Straight-pull Fortner bolt raceway & angled CNC lightening flutes.
+	forge.paint(RUBBER, .30, .62)
+	forge.box(_at(Vector3(.0172, .045, .020)), Vector3(.0022, .0068, .088), .0008)
+	for z in [-.150, -.138, -.126, -.114]:
+		for side in [-1, 1]:
+			forge.box(_at(Vector3(side * .0172, .044, z), Basis(Vector3.RIGHT, .30)), Vector3(.0022, .0165, .0048), .0008)
+	forge.box(_at(Vector3(-.0174, .046, .005)), Vector3(.0018, .0034, .105), .0006)
+	# Signature Olympic mint & gold receiver racing stripes.
+	forge.paint(MINT, .15, .42)
+	forge.box(_at(Vector3(-.0176, .036, -.055)), Vector3(.0016, .0024, .066), .0005)
+	forge.paint(GOLD, .76, .26)
+	forge.box(_at(Vector3(-.0176, .039, -.055)), Vector3(.0016, .0014, .054), .0004)
+	# Precision 11mm top dovetail rail with cross-slots.
+	forge.paint(BLUED, .88, .28)
+	forge.smooth_box(_at(Vector3(0, .0620, -.045)), Vector3(.0142, .0060, .218), .0012, 12, 4.5)
+	forge.paint(RUBBER, .30, .70)
+	for i in 10:
+		forge.box(_at(Vector3(0, .0648, -.142 + i * .017)), Vector3(.0144, .0014, .0046), .0004)
+	# Rear bolt shroud with polished steel cocking indicator ring & gold cocking pin.
+	forge.paint(DARK, .86, .26)
+	forge.lathe(_at(Vector3(0, .043, .071)), PackedVector2Array([
+		Vector2(-.016, .0085), Vector2(-.014, .0122), Vector2(-.006, .0136), Vector2(.002, .0136)]), 24)
+	forge.paint(STEEL, .96, .16)
+	forge.ring(_at(Vector3(0, .043, .0775)), .0116, .0138, .0018, 24)
+	forge.paint(GOLD, .78, .24)
+	forge.cylinder(_at(Vector3(0, .043, .074)), .0045, .0034, .0030, 12)
+	# Flared aluminum magazine well funnel, release paddle & trigger guard bow.
+	forge.paint(DARK, .82, .32)
+	forge.smooth_box(_at(Vector3(0, -.0325, -.115)), Vector3(.048, .013, .070), .0032, 14, 4.0)
+	forge.smooth_box(_at(Vector3(0, -.018, -.038)), Vector3(.019, .0145, .072), .0022, 12, 4.0)
+	forge.paint(GOLD, .76, .26)
+	forge.box(_at(Vector3(0, -.036, -.079)), Vector3(.014, .010, .005), .0012)
+	forge.paint(BLUED, .86, .30)
+	forge.sweep(PackedVector3Array([
+		Vector3(0, -.018, .002), Vector3(0, -.041, .000), Vector3(0, -.0545, -.018),
+		Vector3(0, -.0555, -.046), Vector3(0, -.0465, -.069), Vector3(0, -.034, -.081)]),
+		.0068, .0018, Vector3.RIGHT, 10, 4)
 
 
 func _barrel(front: Vector3) -> void:
 	var bore := _at(Vector3(0, .045, 0))
-	# Match-grade blued-steel tapered barrel with brushed flutes & muzzle crown.
-	forge.paint(BLUED, .92, .24)
-	forge.lathe_smooth(bore, PackedVector2Array([Vector2(.160, .0132), Vector2(.166, .0142), Vector2(.215, .0134), Vector2(.232, .0110)]), 20)
-	forge.paint(Color("344354"), .94, .22)
-	forge.fluted(bore, .232, .575, .0110, .0088, 10)
-	forge.paint(BLUED, .92, .24)
-	forge.lathe_smooth(bore, PackedVector2Array([Vector2(.575, .0106), Vector2(.655, .0098)]), 20)
-	# Muzzle collar & snow-cover boss with recessed crown.
-	forge.paint(DARK, .86, .28)
-	forge.lathe(bore, PackedVector2Array([Vector2(.655, .0118), Vector2(.658, .0134), Vector2(.690, .0134), Vector2(.697, .0116), Vector2(.697, .0045), Vector2(.670, .0045)]), 20)
-	forge.paint(GOLD, .72, .26)
-	forge.lathe(bore, PackedVector2Array([Vector2(.6625, .0138), Vector2(.6655, .0138)]), 20, PackedColorArray(), false)
-	# Slim dovetail column, clamp and front sight globe tunnel.
-	forge.paint(BLUED, .84, .30)
-	forge.lathe(bore, PackedVector2Array([Vector2(.624, .0128), Vector2(.626, .0142), Vector2(.650, .0142), Vector2(.652, .0128)]), 16)
-	forge.smooth_box(_at(Vector3(0, front.y - .0285, front.z)), Vector3(.0078, .026, .021), .0016, 10, 4.0)
-	forge.paint(RUBBER, .25, .65)
-	forge.ring(_at(front), .0160, .0182, .034, 40)
-	# Machined silver retaining collar on the rear of the front sight tunnel.
-	forge.paint(STEEL, .92, .22)
-	forge.ring(_at(front + Vector3.BACK * .016), .0164, .0185, .0024, 32)
-	# The insert frames a 50 m target with an even rim of white around it.
-	forge.paint(RUBBER, .2, .7)
-	forge.ring(_at(front), .0066, .0080, .0016, 40)
+	# Heavy match-grade blued-steel stepped barrel with 12-flute match profile & recessed target crown.
+	forge.paint(BLUED, .94, .22)
+	forge.lathe_smooth(bore, PackedVector2Array([
+		Vector2(.160, .0136), Vector2(.167, .0146), Vector2(.215, .0138), Vector2(.232, .0114)]), 24)
+	forge.paint(Color("3a3d43"), .95, .20)
+	forge.fluted(bore, .232, .578, .0114, .0090, 12)
+	forge.paint(BLUED, .94, .22)
+	forge.lathe_smooth(bore, PackedVector2Array([Vector2(.578, .0110), Vector2(.654, .0102)]), 24)
+	# Heavy harmonic muzzle collar & deeply recessed 11-degree target crown.
+	forge.paint(DARK, .88, .26)
+	forge.lathe(bore, PackedVector2Array([
+		Vector2(.654, .0120), Vector2(.658, .0138), Vector2(.691, .0138),
+		Vector2(.698, .0118), Vector2(.698, .0048), Vector2(.694, .0038), Vector2(.668, .0038)]), 24)
+	forge.paint(GOLD, .78, .24)
+	forge.lathe(bore, PackedVector2Array([Vector2(.662, .0142), Vector2(.666, .0142)]), 24, PackedColorArray(), false)
+
+	# Dovetail front sight clamp & globe tunnel.
+	forge.paint(BLUED, .88, .28)
+	forge.lathe(bore, PackedVector2Array([
+		Vector2(.623, .0130), Vector2(.626, .0146), Vector2(.651, .0146), Vector2(.654, .0130)]), 20)
+	forge.smooth_box(_at(Vector3(0, front.y - .0285, front.z)), Vector3(.0084, .0265, .022), .0016, 12, 4.0)
+	forge.paint(STEEL, .94, .20)
+	for z_off in [-.006, .006]:
+		forge.cylinder(_at(Vector3(.0045, front.y - .030, front.z + z_off), Basis(Vector3.UP, -PI * .5)), .0025, .0024, .0024, 10)
+	# Hooded front tunnel sight with crisp ring insert & rear silver retaining collar.
+	forge.paint(RUBBER, .22, .62)
+	forge.ring(_at(front), .0160, .0184, .035, 48)
+	forge.paint(STEEL, .94, .20)
+	forge.ring(_at(front + Vector3.BACK * .0165), .0164, .0187, .0026, 36)
+	# Crisp ring insert framing a 50 m target with an even rim of white around it.
+	forge.paint(RUBBER, .20, .70)
+	forge.ring(_at(front), .0066, .0080, .0016, 48)
 	for side in [-1, 1]:
 		forge.box(_at(front + Vector3.RIGHT * side * .0121), Vector3(.0086, .0014, .0012), .0002)
 
 
 func _rear() -> void:
 	forge.bone = BONES.find("rear")
-	forge.paint(RUBBER, .1, .72)
-	# The disc's solid part starts outside the soft rim drawn by the rifle.
+	# Sculpted Olympic diopter aperture disc & rubber glare-shield eyecup.
+	forge.paint(RUBBER, .08, .76)
 	var rings: Array[PackedVector3Array] = []
-	for row: Vector2 in [Vector2(-.004, .0078), Vector2(-.0055, .0084), Vector2(-.0065, .0130), Vector2(-.0045, .0158), Vector2(.0055, .0166),
-			Vector2(.0075, .0150), Vector2(.0055, .0085), Vector2(-.004, .0078)]:
-		rings.append(Forge.section(Vector3(0, 0, row.x), Vector3.RIGHT * row.y, Vector3.UP * row.y, 40))
+	for row: Vector2 in [
+		Vector2(-.004, .0078), Vector2(-.0055, .0084), Vector2(-.0065, .0132),
+		Vector2(-.0045, .0162), Vector2(.0055, .0170), Vector2(.0082, .0158),
+		Vector2(.0060, .0086), Vector2(-.004, .0078)]:
+		rings.append(Forge.section(Vector3(0, 0, row.x), Vector3.RIGHT * row.y, Vector3.UP * row.y, 44))
 	forge.loft(rings, true, false)
-	forge.paint(STEEL, .9, .24)
-	forge.ring(_at(Vector3.BACK * .0062), .0150, .0163, .0022, 40)
-	forge.paint(DARK, .8, .32)
-	forge.box(_at(Vector3(0, -.0245, -.001)), Vector3(.0165, .020, .017), .0025)
-	forge.box(_at(Vector3(0, -.0335, -.001)), Vector3(.023, .008, .026), .002)
-	forge.box(_at(Vector3(0, .0170, -.001)), Vector3(.013, .007, .012), .002)
-	forge.box(_at(Vector3(.0170, 0, -.001)), Vector3(.007, .013, .012), .002)
+	forge.paint(STEEL, .94, .20)
+	forge.ring(_at(Vector3.BACK * .0064), .0152, .0166, .0024, 44)
+	# Diopter housing block, dovetail clamp & knurled clamping thumbscrew.
+	forge.paint(DARK, .86, .28)
+	forge.smooth_box(_at(Vector3(0, -.0245, -.001)), Vector3(.0172, .0205, .018), .0026, 12, 4.0)
+	forge.smooth_box(_at(Vector3(0, -.0338, -.001)), Vector3(.0240, .0085, .027), .0022, 12, 4.0)
+	forge.smooth_box(_at(Vector3(0, .0172, -.001)), Vector3(.0135, .0075, .013), .0020, 10, 4.0)
+	forge.smooth_box(_at(Vector3(.0172, 0, -.001)), Vector3(.0075, .0135, .013), .0020, 10, 4.0)
+	forge.paint(STEEL, .92, .22)
+	forge.fluted(_at(Vector3(.013, -.0338, -.001), Basis(Vector3.UP, -PI * .5)), 0.0, .0075, .0058, .0050, 12)
+	# Precision knurled elevation & windage turrets with gold/white index rings.
 	for key in ["elevation", "windage"]:
 		forge.bone = BONES.find(key)
 		var axis := _at(Vector3.ZERO, Basis(Vector3.RIGHT, PI * .5))
-		forge.paint(DARK, .8, .3)
-		forge.lathe(axis, PackedVector2Array([Vector2(.0190, .0052), Vector2(.0205, .0074), Vector2(.0225, .0074)]), 16)
-		forge.fluted(axis, .0225, .0305, .0080, .0070, 12)
-		forge.paint(GOLD, .6, .32)
-		forge.lathe(axis, PackedVector2Array([Vector2(.0305, .0070), Vector2(.0318, .0056)]), 16)
-		forge.box(_at(Vector3(0, .0265, .0079)), Vector3(.0014, .0075, .0010), .0003)
+		forge.paint(DARK, .86, .28)
+		forge.lathe(axis, PackedVector2Array([Vector2(.0190, .0054), Vector2(.0206, .0076), Vector2(.0226, .0076)]), 20)
+		forge.paint(ARCTIC, .15, .45)
+		forge.lathe(axis, PackedVector2Array([Vector2(.0210, .0078), Vector2(.0222, .0078)]), 20, PackedColorArray(), false)
+		forge.paint(DARK, .86, .28)
+		forge.fluted(axis, .0226, .0310, .0084, .0073, 16)
+		forge.paint(GOLD, .78, .24)
+		forge.lathe(axis, PackedVector2Array([Vector2(.0310, .0074), Vector2(.0326, .0058)]), 20)
+		forge.box(_at(Vector3(0, .0268, .0082)), Vector3(.0014, .0078, .0012), .0003)
 
 
 func _bolt() -> void:
-	# The origin is the knob, which is where the hand reaches for it.
+	# Iconic gold-anodized Fortner straight-pull toggle bolt arm & knurled handle.
 	forge.bone = BONES.find("bolt")
-	forge.paint(STEEL, .92, .22)
-	forge.sweep(PackedVector3Array([Vector3(-.058, 0, .002), Vector3(-.044, .001, .001), Vector3(-.024, .0015, -.001), Vector3(-.008, 0, 0)]), .0062, .0040, Vector3.BACK)
+	forge.paint(STEEL, .95, .18)
+	forge.sweep(PackedVector3Array([
+		Vector3(-.060, 0, .002), Vector3(-.044, .0015, .001),
+		Vector3(-.024, .002, -.001), Vector3(-.008, 0, 0)]), .0066, .0042, Vector3.BACK, 10, 4)
+	# Machined pivot link collar.
+	forge.paint(DARK, .88, .28)
+	forge.cylinder(_at(Vector3(-.052, 0, .002), Basis(Vector3.RIGHT, PI * .5)), .010, .0062, .0062, 14, .001)
 	var knob := _at(Vector3.ZERO, Basis(Vector3.RIGHT, PI * .5))
-	forge.paint(GOLD, .55, .30)
-	forge.fluted(knob, -.0145, .0145, .0122, .0102, 10)
-	forge.paint(DARK, .8, .3)
+	forge.paint(GOLD, .76, .24)
+	forge.fluted(knob, -.0155, .0155, .0128, .0108, 14)
+	forge.paint(DARK, .86, .28)
 	for side in [-1, 1]:
-		forge.lathe(knob, PackedVector2Array([Vector2(side * .0142, .0112), Vector2(side * .0175, .0098), Vector2(side * .0188, .0070)]), 14)
+		forge.lathe(knob, PackedVector2Array([
+			Vector2(side * .0152, .0116), Vector2(side * .0185, .0102), Vector2(side * .0198, .0072)]), 16)
 
 
 func _moving() -> void:
 	forge.bone = BONES.find("trigger")
-	forge.paint(GOLD, .6, .3)
-	forge.sweep(PackedVector3Array([Vector3(0, .002, .001), Vector3(0, -.010, -.002), Vector3(0, -.021, .001), Vector3(0, -.030, -.006)]), .0042, .0017, Vector3.RIGHT)
+	forge.paint(GOLD, .78, .24)
+	forge.sweep(PackedVector3Array([
+		Vector3(0, .002, .001), Vector3(0, -.010, -.002),
+		Vector3(0, -.021, .001), Vector3(0, -.031, -.006)]), .0044, .0018, Vector3.RIGHT, 8, 4)
 	for key in ["front_flap", "rear_flap"]:
 		forge.bone = BONES.find(key)
 		var front: bool = key == "front_flap"
-		var radius := .0180 if front else .0160
-		# The front one stays dark: folded, it lies next to the target.
-		forge.paint(RUBBER if front else Color("ef641f"), 0, .55)
-		forge.lathe(_at((Vector3.UP if front else Vector3.RIGHT) * .0185), PackedVector2Array([Vector2(0, radius - .001), Vector2(.0004, radius), Vector2(.0011, radius), Vector2(.0015, radius - .001)]), 20)
-		forge.paint(DARK, .7, .4)
-		forge.box(_at(Vector3.ZERO), Vector3(.010, .0034, .0034) if front else Vector3(.0034, .010, .0034), .0008)
+		var radius := .0182 if front else .0162
+		forge.paint(RUBBER if front else Color("7c3a22"), 0.0, .52)
+		forge.lathe(_at((Vector3.UP if front else Vector3.RIGHT) * .0185), PackedVector2Array([
+			Vector2(0, radius - .0012), Vector2(.0004, radius),
+			Vector2(.0012, radius), Vector2(.0016, radius - .0012)]), 24)
+		forge.paint(DARK, .80, .36)
+		forge.box(_at(Vector3.ZERO), Vector3(.0105, .0036, .0036) if front else Vector3(.0036, .0105, .0036), .0008)
 	for i in SPARES + 1:
 		forge.bone = BONES.find("magazine") + i
 		_cartridge_box(GOLD if i % 2 == 0 else MINT, true)
 
 
 func _cartridge_box(base: Color, full: bool) -> void:
-	# Slightly curved Olympic .22 LR 5-round magazine body with contoured basepad.
-	forge.paint(BLUED, .88, .28)
+	# Slightly curved Olympic .22 LR 5-round magazine with witness slots & gleaming top round.
+	forge.paint(BLUED, .90, .26)
 	var body_rings: Array[PackedVector3Array] = []
-	for row: Array in [[-.030, .002, .0086, .0215], [-.012, .0005, .0088, .0220], [.010, -.0005, .0088, .0220], [.032, -.0018, .0086, .0215], [.039, -.0022, .0080, .0205]]:
-		body_rings.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3.BACK * row[3], 12, 4.2))
+	for row: Array in [
+		[-.030, .0022, .0088, .0218],
+		[-.012, .0006, .0090, .0222],
+		[.010, -.0006, .0090, .0222],
+		[.032, -.0020, .0088, .0218],
+		[.040, -.0024, .0082, .0208]]:
+		body_rings.append(Forge.section(Vector3(0, row[0], row[1]), Vector3.RIGHT * row[2], Vector3.BACK * row[3], 14, 4.2))
 	forge.loft(body_rings, false, true)
-	forge.paint(RUBBER, .2, .65)
+	# Witness slots with subtle brass glimpse when loaded.
+	forge.paint(RUBBER, .20, .65)
 	for side in [-1, 1]:
-		forge.box(_at(Vector3(side * .0088, .006, .003)), Vector3(.0010, .042, .005), .0004)
-	forge.paint(base, .15, .44)
-	forge.smooth_box(_at(Vector3(0, -.035, .002)), Vector3(.0215, .010, .050), .0026, 12, 3.8)
+		forge.box(_at(Vector3(side * .0090, .006, .003)), Vector3(.0010, .042, .0054), .0004)
 	if full:
-		forge.paint(Color("e8bd5a"), .92, .22)
-		forge.lathe_smooth(_at(Vector3(0, .0425, .012)), PackedVector2Array([Vector2(0, .0030), Vector2(.020, .0030), Vector2(.026, .0012)]), 10)
+		forge.paint(BRASS, .92, .22)
+		for side in [-1, 1]:
+			for y_slot in [-.008, .002, .012, .022]:
+				forge.box(_at(Vector3(side * .0093, y_slot, .003)), Vector3(.0006, .0036, .0036), .0002)
+	# Ribbed polymer baseplate.
+	forge.paint(base, .18, .42)
+	forge.smooth_box(_at(Vector3(0, -.0355, .002)), Vector3(.0220, .0105, .051), .0028, 14, 3.8)
+	if full:
+		# Gleaming .22 LR rimfire brass case + copper-washed nose at the feed lips.
+		forge.paint(BRASS, .94, .20)
+		forge.lathe_smooth(_at(Vector3(0, .0425, .013)), PackedVector2Array([
+			Vector2(0, .0032), Vector2(.017, .0031)]), 12)
+		forge.paint(Color("b86b38"), .88, .26)
+		forge.lathe_smooth(_at(Vector3(0, .0425, -.004)), PackedVector2Array([
+			Vector2(0, .0030), Vector2(.006, .0026), Vector2(.010, .0010)]), 12)
 
 
 ## An empty magazine on its own, for the one that lands on the mat.

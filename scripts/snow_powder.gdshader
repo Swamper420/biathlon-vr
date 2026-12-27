@@ -39,6 +39,6 @@ void fragment() {
 	float r = length(p) * (2.0 + 0.24 * sin(around * 3.0 + shape) + 0.16 * sin(around * 5.0 - shape));
 	float soft = 1.0 - smoothstep(0.1, 1.0, r);
 	// Shaded undersides keep white powder readable against white snow.
-	ALBEDO = mix(vec3(0.48, 0.67, 0.95), vec3(0.96, 0.98, 1.0), smoothstep(-0.35, 0.2, height));
+	ALBEDO = mix(vec3(0.66, 0.71, 0.78), vec3(0.88, 0.89, 0.90), smoothstep(-0.35, 0.2, height));
 	ALPHA = density * soft * soft;
 }

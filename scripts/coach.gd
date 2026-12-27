@@ -23,7 +23,7 @@ func skiing(_vr: bool, game: Dictionary) -> String:
 	if not records.knows("poling"):
 		return "Sweep both hands back together to double pole"
 	if game.penalty:
-		return "" if records.knows("penalty") else "One orange loop for every missed target"
+		return "" if records.knows("penalty") else "One penalty loop for every missed target"
 	if game.to_range < 60 and not records.knows("ease"):
 		return "Ease off or flare hands wide to snowplow brake before the range"
 	if game.grade > 3.5 and not records.knows("diagonal"):

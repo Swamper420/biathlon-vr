@@ -1,37 +1,23 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/biathlon_game.gd" id="1_game"]
 
 [ext_resource type="Shader" path="res://scripts/alpine_sky.gdshader" id="2_sky"]
 
-[sub_resource type="FastNoiseLite" id="Noise"]
-frequency = 0.012
-fractal_octaves = 3
-
-[sub_resource type="NoiseTexture2D" id="Clouds"]
-width = 256
-height = 256
-seamless = true
-noise = SubResource("Noise")
-
 [sub_resource type="ShaderMaterial" id="SkyMaterial"]
 shader = ExtResource("2_sky")
-shader_parameter/clouds = SubResource("Clouds")
 
 [sub_resource type="Sky" id="Sky_alpine"]
 process_mode = 1
-radiance_size = 0
+radiance_size = 2
 sky_material = SubResource("SkyMaterial")
 
 [sub_resource type="Environment" id="Environment_alpine"]
 background_mode = 2
 sky = SubResource("Sky_alpine")
-ambient_light_source = 2
-ambient_light_color = Color(0.62, 0.76, 1, 1)
-ambient_light_sky_contribution = 0.0
-ambient_light_energy = 0.59
-reflected_light_source = 1
-tonemap_mode = 2
+ambient_light_source = 3
+reflected_light_source = 2
+tonemap_mode = 4
 fog_enabled = true
 fog_light_color = Color(0.72, 0.83, 0.98, 1)
 fog_density = 0.0025
@@ -57,7 +43,7 @@ shadow_blur = 0.55
 
 [node name="XRCamera3D" type="XRCamera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
-far = 400.0
+far = 16000.0
 
 [node name="LeftController" type="XRController3D" parent="."]
 tracker = &"left_hand"

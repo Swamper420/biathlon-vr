@@ -4,7 +4,7 @@ render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, fog_disable
 
 uniform vec3 lamp_color : source_color = vec3(1., .82, .60);
 uniform float lamps = 0.;
-uniform float haze_density = .0025;
+global uniform float haze_density;
 varying float fade;
 
 void vertex() {
@@ -14,12 +14,12 @@ void vertex() {
 	to_eye /= max(far, .001);
 	vec3 right = normalize(cross(vec3(0., 1., 0.), to_eye));
 	vec3 up = cross(to_eye, right);
-	VERTEX = (VIEW_MATRIX * vec4(at + (right * VERTEX.x + up * VERTEX.y) * (1. + haze_density * 40.) + to_eye * .3, 1.)).xyz;
+	VERTEX = (VIEW_MATRIX * vec4(at + (right * VERTEX.x + up * VERTEX.y)  + to_eye * .3, 1.)).xyz;
 	fade = exp(-far * haze_density) * smoothstep(1., 4., far);
 }
 
 void fragment() {
 	float d = length(UV * 2. - 1.);
 	float core = exp(-d * d * 60.) * .8 + pow(max(0., 1. - d), 3.) * .30;
-	ALBEDO = lamp_color * core * fade * lamps;
+	ALBEDO = lamp_color * core * fade * min(lamps, 1.);
 }

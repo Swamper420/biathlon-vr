@@ -1,11 +1,11 @@
 extends Node3D
-## Pooled bullet impacts, sparks and muzzle smoke in world space.
+## Pooled bullet impacts and muzzle smoke in world space.
 ## One draw and no per-frame work beyond a clock: the shader flies every particle.
 
-const LIMIT := 96
+const LIMIT := 160
 # Bank wall behind the targets. Shots above it leave the stadium.
 const WALL_TOP := 4.1
-enum Shape { CLOUD, CHUNK, RING, SPARK }
+enum Shape { CLOUD, CHUNK }
 
 var _pool := MultiMeshInstance3D.new()
 var _material := ShaderMaterial.new()
@@ -91,36 +91,35 @@ func burst(pos: Vector3) -> void:
 	_snow(pos)
 
 
+## A lead bullet on steel splashes: a grey smudge of dust and a few crumbs. The paddle and the
+## clang that comes back a moment later say the rest.
 func _metal(pos: Vector3) -> void:
 	var at := pos + Vector3.BACK * .10
-	# Crisp dual ring + bright spark burst so 50 m hits pop unmistakably in VR.
-	_emit(Shape.RING, at, Vector3.ZERO, Vector2(.22, 1.15), .50, 1.0, Color("ff8c28"))
-	_emit(Shape.RING, at, Vector3.ZERO, Vector2(.14, .72), .32, 1.4, Color("fff0a8"))
-	_emit(Shape.CLOUD, at, Vector3(0, .28, .55), Vector2(.18, .60), .85, 3.0, Color("66788c", .48))
-	for i in _count(16):
-		var angle := _rng.randf() * TAU
-		var out := Vector3(cos(angle), sin(angle), _rng.randf_range(.35, 1.25)) * _rng.randf_range(3.0, 7.2)
-		_emit(Shape.SPARK, at, out, Vector2(.34, .12), _rng.randf_range(.28, .58), 2.1, Color("ffd25a") if i % 2 == 0 else Color("ff8c28"))
+	for i in _count(3):
+		_emit(Shape.CLOUD, at, Vector3(0, .25, .7) + _around(.35), Vector2(.03, _rng.randf_range(.16, .30)), _rng.randf_range(.35, .7), 4.0, Color("8d9092", .40))
 	for i in _count(8):
-		_emit(Shape.CHUNK, at, _around(1.8) + Vector3(0, 1.8, 1.2), Vector2(.06, .05), _rng.randf_range(.45, .8), .8, Color("11182a"))
+		_emit(Shape.CHUNK, at, _around(1.6) + Vector3(0, .8, 1.5), Vector2(.012, .010), _rng.randf_range(.35, .6), .8, Color("4a4c4f"))
 
 
 func _snow(pos: Vector3) -> void:
-	# Low hits throw a fan off the ground, others burst from the bank.
+	# Low hits throw a crisp billowing fan off the ground, others burst from the bank.
 	var ground := pos.y < .15
 	var at := pos + (Vector3.UP * .05 if ground else Vector3.BACK * .14)
-	var out := Vector3(0, 3.6, .5) if ground else Vector3(0, 1.1, 1.5)
-	for i in _count(8):
-		_emit(Shape.CLOUD, at + _around(.05), out * _rng.randf_range(.3, 1.0) + _around(1.3), Vector2(.14, _rng.randf_range(.45, .85)),
-			_rng.randf_range(.8, 1.4), 2.8, Color("c4d6ea") if i % 2 else Color("f4f9ff"), Vector3(0, -.12, 0), i * .008)
-	for i in _count(16):
-		var shade := Color("f2f8ff") if i % 3 else Color("6f8db0")
-		_emit(Shape.CHUNK, at, out * _rng.randf_range(.5, 1.5) + _around(2.0), Vector2.ONE * _rng.randf_range(.05, .11), _rng.randf_range(.5, .95), .7, shade)
+	var out := Vector3(0, 4.0, .6) if ground else Vector3(0, 1.35, 1.85)
+	for i in _count(12):
+		var plume_col := Color("dfe3e8", .55) if i % 2 else Color("eceef0", .70)
+		_emit(Shape.CLOUD, at + _around(.06), out * _rng.randf_range(.32, 1.15) + _around(1.45),
+			Vector2(.15, _rng.randf_range(.52, .98)), _rng.randf_range(.85, 1.55), 2.6,
+			plume_col, Vector3(0, -.14, 0), i * .007)
+	for i in _count(20):
+		var shade := Color("eceef0") if i % 3 else Color("b9c2cc")
+		_emit(Shape.CHUNK, at, out * _rng.randf_range(.55, 1.65) + _around(2.3),
+			Vector2.ONE * _rng.randf_range(.015, .055), _rng.randf_range(.50, 1.0), .7, shade)
 
 
 func muzzle(pos: Vector3, direction: Vector3, wind: Vector3) -> void:
-	# Thin and quick to clear: the next target is right behind it.
-	for i in _count(7):
-		var speed := 2.6 * (1.0 - i * .11)
-		_emit(Shape.CLOUD, pos + direction * .02, direction * speed + _around(.10), Vector2(.008, _rng.randf_range(.045, .085)),
-			_rng.randf_range(.55, 1.15), 7.5, Color("aebccb", .34), wind * .22 + Vector3.UP * .10, i * .018)
+	# Thin smoke, gone in a second. The wind takes it, which is worth watching.
+	for i in _count(6):
+		var speed := 2.8 * (1.0 - i * .11)
+		_emit(Shape.CLOUD, pos + direction * .02, direction * speed + _around(.10), Vector2(.008, _rng.randf_range(.045, .088)),
+			_rng.randf_range(.52, 1.10), 7.5, Color("c9ccd0", .20), wind * .24 + Vector3.UP * .11, i * .016)

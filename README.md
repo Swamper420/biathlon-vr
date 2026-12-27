@@ -16,7 +16,7 @@ Choose a format:
 
 Cycle **Bots** before starting to fill up to six places including humans. Zero bots gives you a solo time trial or a humans-only race. **Rivals** sets them to Easy, Normal or Hard. Each bot is a named athlete with their own strengths, from quick skiers who miss to steady marksmen.
 
-Races begin with a 3-2-1 countdown. Push right after GO for a small boost. Pushing early costs you a moment.
+Races begin on the start clock beside the gate, which beeps through the last seconds. Push right after the long beep for a small boost. Pushing early costs you a moment.
 
 For multiplayer, one player selects **Host LAN**. Everyone else selects **Join LAN** on the same local network. The game searches for the first open host for six seconds. Wait for the player count, then the host chooses a race. The grid closes at the start. Every player needs the same version of the game. Leaving to the main menu disconnects you. The host should stay on the results screen until everyone finishes.
 
@@ -24,9 +24,10 @@ Discovery uses IPv4 UDP broadcast on port 28501. Gameplay uses ENet on UDP 28502
 
 ## Conditions and settings
 
-**Conditions** switches between clear midday, golden hour, snowfall and night with floodlights and aurora. The **Settings** page also holds:
+**Conditions** switches between clear midday, golden hour, snowfall and night under floodlights. The **Settings** page also holds:
 
 - **Graphics**: Performance reduces the crowd, forest, shadows and snowfall for standalone headsets.
+- **Race aids**: off by default. A race then shows only what a real athlete could see: the targets, the wind flags, the scoreboard and the watch on your left wrist with race time, lap and pulse. Turn it on for prompts, counters, name tags and music.
 - **Aim assist**: steadies the rifle and gently pulls it toward your nearest standing target. Off by default.
 - **Turning** and **Comfort vignette**: snap or smooth turning, and an optional darkened edge while moving in VR.
 - **Volume**, **Music** and **Crowd** levels.
@@ -46,11 +47,11 @@ Microphone use is off by default. Audio is analyzed in memory on your device. It
 
 Choose **Practice** or press **3** while offline. You start on your mat with poles down. Draw and load the rifle. Use **P** or **X on the left controller** to switch between a resting pulse and the simulated effort of arriving from the track. Five shots form a set. Use the same button after the last shot to start the next set with the other target size. Your sight settings carry over between sets.
 
-The small chart overlays shots relative to each target center. The middle ring marks the target radius. Mint dots are hits, orange dots are misses and a white ring marks the newest shot. Off-chart shots stay at the edge. Fire once the set is over, with a click or the right trigger, to change the wind for the next set. Practice does not affect race records.
+Look at the targets for hits. Fire once the set is over, with a click or the right trigger, to change the wind for the next set. Practice does not affect race records.
 
 ## Pacing & Skiing Techniques
 
-The blue circuit is 400 m long. It leaves the arch past the penalty loop, climbs through the forest to a hairpin in the east, follows a long back leg to the summit about 7 m above the range, then twists down past the grandstands into the stadium. Its character is modelled on the biathlon trails at Antholz in South Tyrol, at a fraction of their size.
+The circuit is 400 m long. It leaves the arch past the penalty loop, climbs through the forest to a hairpin in the east, follows a long back leg to the summit about 7 m above the range, then twists down past the grandstands into the stadium. Its character is modelled on the biathlon trails at Antholz in South Tyrol, at a fraction of their size.
 
 Master all five VR cross-country skiing techniques:
 - **Double Poling**: sweep both hands back and down together for explosive acceleration on flats and sprints.
@@ -59,7 +60,7 @@ Master all five VR cross-country skiing techniques:
 - **Aero Tuck**: crouch with both hands tucked to your chest on descents to cut air drag dramatically and build downhill speed.
 - **Snowplow Brake**: flare both hands/poles wide out to the sides to scrub speed smoothly before hairpins and the shooting range.
 
-The HUD shows energy, signed grade, active technique, strokes per minute, and **Flow** combo. Coast to recover or follow within roughly 1–5 m behind a racer on the same loop to **Draft**. An all-out effort raises your pulse and makes it harder to steady the rifle, so ease off or brake before the range. Tactile VR controller haptics give physical feedback for left/right pole plants, snow carving, drafting slipstream, bolt clicks, magazine snaps, rifle recoil, and steel target hits.
+With **Race aids** on, the display shows energy, signed grade, active technique, strokes per minute and **Flow** combo. Coast to recover or follow within roughly 1–5 m behind a racer on the same loop to **Draft**. An all-out effort raises your pulse and makes it harder to steady the rifle, so ease off or brake before the range. Tactile VR controller haptics give physical feedback for left/right pole plants, snow carving, drafting slipstream, bolt clicks, magazine snaps, rifle recoil, and steel target hits.
 
 ## Controls (OpenXR VR)
 
@@ -75,7 +76,7 @@ The HUD shows energy, signed grade, active technique, strokes per minute, and **
 | Draw rifle | Right grip behind right shoulder |
 | Take out the old magazine | Left grip on the magazine under the receiver, pull down, let go |
 | Load magazine | Left grip on a magazine in the right side of the stock, push it up into the well |
-| Cycle bolt | Left grip on gold handle, pull back 7 cm then push forward |
+| Cycle bolt | Left grip on the bolt handle, pull back 7 cm then push forward |
 | Aim and fire | Support fore-end with left hand (virtual stock bracing), right trigger fires |
 | Adjust sights | Flick right stick |
 | Tackle nearby skier | Left trigger on track |
@@ -96,7 +97,11 @@ In VR, planting a pole between your own skis while moving makes you tumble. So k
 
 ## Graphics and profiling
 
-The alpine environment uses vertex-colored terrain, culled groups of instanced trees, and a mipmapped trail surface. Each skier uses one articulated mesh. The menu and race display redraw their textures when the content changes. Directional shadows cover the nearest 32 m. The layout was drawn by hand with the Antholz trails on [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors) as a reference.
+[docs/REALISM.md](docs/REALISM.md) is the standard for everything visible and audible. It also holds the performance budgets and the plan.
+
+The valley is built from elevation data of the real one around Antholz. Skies, snow, rock, wood and branches come from photographs and scans. The scripts in `tools/` bake them into `assets/`, and [assets/CREDITS.md](assets/CREDITS.md) lists every source. Trees near the trail are meshes, those further away are pictures of the same meshes. Each skier uses one articulated mesh. Directional shadows cover the nearest 34 m. The layout was drawn by hand with the Antholz trails on [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors) as a reference.
+
+Render views of the game in any weather to PNG files with `tests/look.gd`; its header lists the arguments.
 
 Run the desktop benchmark with the same renderer, resolution, and hardware for comparisons. It samples a six-skier grid for 150 frames and a scripted lap for 2,150 frames. Add `--capture` after `--lap` for menu, grid, range, breath, practice and sample result PNGs in the OS cache directory. Use a headset for stereo performance measurements.
 
@@ -135,7 +140,7 @@ With Godot 4.8 and its export templates installed:
 ```bash
 # Import project & run automated headless smoke test
 godot --headless --import --quit
-for suite in audio bot_race breath course gameplay mischief race rifle ski_motion smoke training ui; do
+for suite in audio bot_race breath course gameplay mischief race rifle ski_motion smg_and_vr_ux smoke training ui; do
   godot --headless --xr-mode off --script "res://tests/${suite}_test.gd"
 done
 

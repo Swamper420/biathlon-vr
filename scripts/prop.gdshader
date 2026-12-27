@@ -1,22 +1,32 @@
 shader_type spatial;
-// Vertex-colored alpine scenery (chalets, rocks, poles, lamps).
-// Zero alpha marks window panes and lamp heads, which glow warmly after dark.
-render_mode specular_disabled;
+// Chalets, rocks, poles and lamps around the lap. UV.x picks the scanned material.
+// Zero alpha marks window panes and lamp heads, which only light up after dark.
+#include "res://scripts/haze.gdshaderinc"
+#include "res://scripts/surfaces.gdshaderinc"
+#include "res://scripts/lamplight.gdshaderinc"
 
-uniform vec3 haze : source_color = vec3(.6, .75, .95);
-uniform float haze_density = .0025;
 uniform float lamps = 0.;
+varying vec3 world;
+varying vec3 world_normal;
+varying flat float layer;
 
-void fragment() {
-	ALBEDO = COLOR.rgb;
-	EMISSION = COLOR.rgb * (1. - COLOR.a) * (0.25 + lamps * 1.65);
-	FOG = vec4(haze, 1. - exp(-length(VERTEX) * haze_density));
+void vertex() {
+	world = VERTEX;
+	world_normal = NORMAL;
+	layer = UV.x;
 }
 
-void light() {
-	float facing = dot(NORMAL, LIGHT);
-	float wrapped = max(0., (facing + .18) / 1.18);
-	// Soft cool snow/sky bounce in shaded facets so timber & granite never look muddy.
-	vec3 bounce = vec3(0.68, 0.80, 0.96) * (1. - wrapped) * 0.08;
-	DIFFUSE_LIGHT += (vec3(wrapped) + bounce) * ATTENUATION * LIGHT_COLOR / PI;
+void fragment() {
+	vec3 n = normalize(world_normal);
+	float far = length(VERTEX);
+	Surface s = surface(world, n, COLOR.rgb, layer, 1. - smoothstep(25., 80., far));
+	settle(s, world, n, layer);
+	float lamp = 1. - step(.5, COLOR.a);
+	ALBEDO = mix(s.albedo, vec3(.02), lamp);
+	ROUGHNESS = mix(s.rough, .08, lamp);
+	METALLIC = s.metal * (1. - lamp);
+	AO = s.ao;
+	NORMAL = normalize((VIEW_MATRIX * vec4(mix(s.normal, n, lamp), 0.)).xyz);
+	EMISSION = COLOR.rgb * lamp * min(lamps, 1.) * 1.6 + ALBEDO * s.ao * lamplight(world, n);
+	FOG = aerial(normalize(CAMERA_POSITION_WORLD - world), far);
 }

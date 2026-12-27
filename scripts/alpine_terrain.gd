@@ -1,11 +1,10 @@
 extends RefCounted
 ## One height field woven around the lap carries the groomed trail, its banks,
-## the infield, the foothills and the peaks, so nothing meets at a seam.
+## the infield and the real valley floor, so nothing meets at a seam.
 ## Columns cross the trail at every metre. They start from HUB in the infield
-## and end on circles around CENTER in the mountains.
+## and end on a circle around CENTER, where the distant valley takes over.
 ## UV is (lateral, progress) of the trail, UV2 the direction across it:
-## snow.gdshader grooms and paints with them. COLOR is (packed snow, penalty
-## loop, rocky facets).
+## snow.gdshader grooms with them. COLOR is (packed snow, penalty loop, 0).
 
 const SEGMENTS := 400
 const CENTER := Vector3(0, 0, 47.8)
@@ -18,18 +17,13 @@ const TRAIL: Array[float] = [9.3, 7.4, 6.45, 5.9, 5.4, 5.0, 4.69, -4.69, -5.0, -
 const FOOTHILL := 86.0
 const OUTFIELD: Array[float] = [0.18, 0.4, 0.68, 1]
 const RINGS: Array[float] = [94, 102, 110, 118, 126, 135, 144, 153, 162, 171, 180, 189, 199, 211]
-## Azimuth in degrees from the range, distance, height, base width, ribs.
-## The gap in the west frames the golden hour sun from the top of the climb.
-const PEAKS: Array[Array] = [
-	[338, 203, 146, 74, 4], [352, 184, 66, 58, 5], [8, 192, 74, 60, 6], [29, 200, 124, 78, 5],
-	[51, 184, 82, 62, 6], [75, 200, 138, 80, 5], [97, 186, 80, 60, 5], [121, 202, 116, 78, 6],
-	[147, 188, 86, 64, 5], [172, 200, 128, 78, 5], [196, 186, 78, 60, 6], [220, 196, 96, 66, 5],
-	[288, 190, 78, 58, 5], [312, 196, 104, 70, 6]]
-const NOTCH := 259.0
+## LiDAR ground of the Antholz valley around CENTER in 4 m cells, see tools/bake_valley.gd.
+const GROUND: Image = preload("res://assets/valley/ground.res")
+const CELL := 4.0
 
 var _posts := PackedVector3Array()
 var _roll := FastNoiseLite.new()
-var _peaks: Array[PackedFloat32Array] = []
+var _survey := GROUND.get_data().to_float32_array()
 var _points := PackedVector3Array()
 var _uvs := PackedVector2Array()
 var _sides := PackedVector2Array()
@@ -45,9 +39,6 @@ func _init() -> void:
 	for i in range(0, 400, 8):
 		var at := CoursePath.point(i)
 		_posts.append(Vector3(at.x, CoursePath.height(i), at.y))
-	for peak in PEAKS:
-		var angle := deg_to_rad(peak[0])
-		_peaks.append(PackedFloat32Array([sin(angle) * peak[1], CENTER.z - cos(angle) * peak[1], peak[2], peak[3], peak[4], peak[0]]))
 
 
 ## Snow surface under any point. The trail itself returns its exact height.
@@ -79,8 +70,8 @@ func _height(x: float, z: float, progress: float, lateral: float) -> float:
 	else:
 		y = y * (1 - 0.35 * smoothstep(0, 40, off)) + (roll * 2.6 + 0.9) * smoothstep(0, 12, off)
 		var r := Vector2(x, z - CENTER.z).length()
-		if r > 80:
-			y += _alps(fposmod(atan2(x, CENTER.z - z), TAU), r, x, z, roll)
+		if r > 84:
+			y = lerpf(y, survey(x, z), smoothstep(84, 165, r))
 	y = lerpf(rise, y * open, smoothstep(0, 2.2 + 5 * open, off))
 	# Sculpted ploughed snowbanks start where the trail leaves the stadium,
 	# with wind-carved crest roll along the outer shoulders.
@@ -106,33 +97,20 @@ func _lie(x: float, z: float) -> float:
 	return sum / weights
 
 
-func _alps(phase: float, r: float, x: float, z: float, roll: float) -> float:
-	var azimuth := rad_to_deg(phase)
-	var valley := smoothstep(11, 27, absf(azimuth - NOTCH))
-	var foothills := smoothstep(80, 130, r) * (14 + 15 * _roll.get_noise_2d(x * 1.3 + 400, z * 1.3) + roll * 7)
-	var top := 0.0
-	for peak in _peaks:
-		if absf(wrapf(azimuth - peak[5], -180, 180)) > 27:
-			continue
-		var dx := x - peak[0]
-		var dz := z - peak[1]
-		var t := sqrt(dx * dx + dz * dz) / peak[3]
-		if t >= 1:
-			continue
-		t = maxf(t, 0.045)
-		# Aretes fan out from the summit and twist a little on the way down.
-		var rib := absf(fposmod((atan2(dx, dz) / TAU) * peak[4] + t * 0.45 + peak[2], 1) - 0.5) * 2
-		var side := (1 - t) * (1 - 0.38 * (1 - rib) * minf(1, t * 2.4))
-		top = maxf(top, peak[2] * side)
-	return foothills * lerpf(0.3, 1, valley) + top * valley
+## The measured ground, relative to the arena.
+func survey(x: float, z: float) -> float:
+	var u := clampf(x / CELL + 128, 0, 255.99)
+	var v := clampf((z - CENTER.z) / CELL + 128, 0, 255.99)
+	var i := int(u)
+	var j := int(v)
+	var at := j * 257 + i
+	return lerpf(lerpf(_survey[at], _survey[at + 1], u - i), lerpf(_survey[at + 257], _survey[at + 258], u - i), v - j)
 
 
 ## The combined surface of the land and the penalty loop, in one draw.
 func build(course: Node3D, material: Material) -> MeshInstance3D:
 	# First in the index buffer, so it hides the trail it covers from shading.
 	_penalty_loop()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
 	var middle := PackedVector2Array()
 	var across := PackedVector2Array()
 	var edge := PackedVector2Array()
@@ -163,9 +141,7 @@ func build(course: Node3D, material: Material) -> MeshInstance3D:
 		_join(first, SEGMENTS)
 	for t in OUTFIELD:
 		_ring(func(i: int) -> Vector2: return (middle[i] + across[i] * TRAIL[-1]).lerp(edge[i] + Vector2(CENTER.x, CENTER.z), t))
-	# The mountains get by with half the columns, in broader facets.
 	for r in RINGS:
-		var facets := smoothstep(92, 112, r)
 		var even := smoothstep(FOOTHILL, 130, r)
 		var step := 2 if r > 100 else 1
 		var first := _points.size()
@@ -173,15 +149,13 @@ func build(course: Node3D, material: Material) -> MeshInstance3D:
 			if i == SEGMENTS:
 				_repeat(first)
 				continue
-			var phase := lerpf(azimuth[i], azimuth[0] + TAU * i / SEGMENTS, even) + rng.randf_range(-0.7, 0.7) * facets * TAU / SEGMENTS * 1.4
-			var radius := r + rng.randf_range(-3.2, 3.2) * facets
-			var x := sin(phase) * radius
-			var z := CENTER.z - cos(phase) * radius
-			var y := _height(x, z, 0, -40)
-			y += rng.randf_range(-1, 1) * facets * minf(3.4, y * 0.05)
-			_vertex(Vector3(x, y, z), Vector2(-40, 0), Vector2.RIGHT, facets)
+			var phase := lerpf(azimuth[i], azimuth[0] + TAU * i / SEGMENTS, even)
+			var x := sin(phase) * r
+			var z := CENTER.z - cos(phase) * r
+			# The last ring ducks under the distant valley.
+			var y := _height(x, z, 0, -40) - (2.5 if r == RINGS[-1] else 0.0)
+			_vertex(Vector3(x, y, z), Vector2(-40, 0), Vector2.RIGHT, 0)
 		_join(first, SEGMENTS / step)
-	_backdrop(rng)
 	var tool := SurfaceTool.new()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -245,31 +219,6 @@ func _join(first: int, count: int) -> void:
 func _stitch(inner: int, outer: int, count: int) -> void:
 	for i in range(count):
 		_indices.append_array([inner + i, outer + i, outer + i + 1, inner + i, outer + i + 1, inner + i + 1])
-
-
-func _backdrop(rng: RandomNumberGenerator) -> void:
-	# A last range close to the far plane. The haze turns it into silhouettes.
-	const COUNT := 72
-	var crest := PackedFloat32Array()
-	for i in range(COUNT):
-		var azimuth := 360.0 * i / COUNT
-		var valley := smoothstep(5, 32, absf(azimuth - NOTCH))
-		var ridge := 98 + 34 * sin(i * 0.61) + 22 * sin(i * 1.37 + 2) + rng.randf_range(-15, 15)
-		crest.append(ridge * lerpf(0.3, 1, valley))
-	for row in range(5):
-		var first := _points.size()
-		for i in range(COUNT + 1):
-			var column := i % COUNT
-			var a := TAU * (column + (0.5 if row % 2 else 0.0) * 0.8) / COUNT
-			var t := row / 4.0
-			var r := 252 + 52 * t + rng.randf_range(-6, 6)
-			var p := Vector3(sin(a) * r, crest[column] * t * lerpf(1, rng.randf_range(0.82, 1.12), sin(t * PI)), CENTER.z - cos(a) * r)
-			_points.append(_points[first] if i == COUNT else p)
-			_uvs.append(Vector2(-200, 0))
-			_sides.append(Vector2.RIGHT)
-			_paint.append(Color(0, 0, 1))
-		if row > 0:
-			_stitch(first - COUNT - 1, first, COUNT)
 
 
 func _penalty_loop() -> void:

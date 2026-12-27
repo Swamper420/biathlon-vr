@@ -1,30 +1,30 @@
 extends Node3D
-## Grandstands, spectators, floodlights and trackside dressing. Child of the course.
+## Grandstands, Tyrolean timing chalet, spectators, floodlights and trackside dressing.
+## Child of the course.
 const Builder := preload("res://scripts/stadium_builder.gd")
 const NAVY := Builder.NAVY
 const BLUE := Builder.BLUE
 const SNOW := Builder.SNOW
 const ORANGE := Builder.ORANGE
-const MINT := Builder.MINT
+const PALE := Color("c4c8ca")
 const STEEL := Color("c3d3e2")
-const TIMBER := Color("743d30")
+const TIMBER := Color("7a442d")
+const DARK_TIMBER := Color("3d251d")
+const STONE := Color("5b687d")
+const PLASTER := Color("e5ddd0")
+const SHUTTER := Color("1f5a4c")
+
 ## Fan colors: [coat, coat, accent]. Every block of seats supports one team.
 const CLUBS := [
-	["197bbb", "2b5fa8", "ffd23f"], ["de4929", "c22f3a", "ffffff"], ["0d927d", "1d6b55", "ffb347"],
-	["8a48bf", "5b3b8c", "7df0d2"], ["ee951c", "d9b13b", "1c3f8f"], ["c93668", "e8e2f0", "e0315c"],
-	["3b4a63", "a9b7c9", "ff6a3d"],
+	["2f4d7a", "26303f", "c9a63c"], ["8f2c28", "4a2024", "cfd2d4"], ["2f5c4a", "33403a", "c08a45"],
+	["4d4a5e", "2c2b36", "a9b6b4"], ["a8762f", "6b5a34", "2a3c66"], ["6f2a3c", "b9b6b4", "8f2f3a"],
+	["2b323d", "7d858d", "b5633a"],
 ]
 const SPONSORS := ["SKARNFELL", "BRELVIK TIMING", "ISKAVLE", "TUNDREL WAX"]
-## Ground the venue stands on, as x, z and radius. Trees inside are felled.
-const SITES: Array[Vector3] = [
-	Vector3(-28, 21, 9), Vector3(-17, 21, 8), Vector3(-6, 21, 9), Vector3(13, 36, 8), Vector3(27, 36, 8),
-	Vector3(22, -6, 8), Vector3(-22, -6, 8), Vector3(-66, 20, 8), Vector3(-59, 6, 8), Vector3(-21, -20, 5),
-	Vector3(20, 17, 12), Vector3(18, -47, 3), Vector3(-18, -47, 3),
-]
 const PODIUM := Vector3(20, 0, 16.9)
 const BOOTH := Vector3(-17, 0, 20.6)
 const SCREEN := Vector2i(640, 400)
-const CELEBRATION := {"start": Vector2(.62, 1.5), "hit": Vector2(.52, .12), "clean": Vector2(1.15, 2.6),
+const CELEBRATION := {"start": Vector2(.62, 1.5), "hit": Vector2(.42, .12), "clean": Vector2(1.15, 2.6),
 	"lap": Vector2(.8, 1.6), "finish": Vector2(1.2, 6), "record": Vector2(1.45, 11)}
 
 var _course: BiathlonCourse
@@ -33,7 +33,6 @@ var _crowd := ShaderMaterial.new()
 var _cloth := ShaderMaterial.new()
 var _trees: Array[Vector3] = []
 var _batches: Array[MultiMesh] = []
-var _floods: Array[SpotLight3D] = []
 var _cheer := 0.0
 var _hold := 0.0
 var _shown := 0.0
@@ -43,9 +42,6 @@ var _runner := Vector3.ZERO
 var _pace := 0.0
 var _flutter := 0.0
 var _clock := ShaderMaterial.new()
-var _confetti: MultiMeshInstance3D
-var _paper := ShaderMaterial.new()
-var _paper_age := 100.0
 var _page := SubViewport.new()
 var _canvas := Control.new()
 var _panel := MeshInstance3D.new()
@@ -60,8 +56,8 @@ func build(course: BiathlonCourse) -> void:
 	_cloth.shader = preload("res://scripts/stadium_cloth.gdshader")
 	var kit := Builder.new()
 	var shade := Builder.new()
-	var seated := _spectator(4)
-	var standing := _spectator(5)
+	var seated := _spectator(6)
+	var standing := _spectator(8)
 
 	# Both flanks of the range face the shooters. Each side of the venue is a
 	# separate batch, because no view contains all of them.
@@ -96,35 +92,18 @@ func build(course: BiathlonCourse) -> void:
 	shade.commit(self, true).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	_build_cloth()
 	_build_clock()
-	_build_confetti()
-	_build_floods()
 
 
-## Trees are planted at random. Remove any that grow through the venue and
-## remember the rest, so that nobody has to stand inside a branch.
+## Remember the trees near the course, so that nobody has to stand inside a branch.
 func _clear_sites() -> void:
-	for node in _course.get_children():
-		if not node is MultiMeshInstance3D:
-			continue
-		var batch: MultiMesh = node.multimesh
-		for i in batch.instance_count:
-			var tree := batch.get_instance_transform(i)
-			var at := tree.origin
-			# Lamps and other raised instances may stay.
-			if at.y > 3.5:
-				continue
-			_trees.append(Vector3(at.x, at.z, tree.basis.x.length() * .2 + .4))
-			for site in SITES:
-				if Vector2(at.x - site.x, at.z - site.y).length() < site.z:
-					batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * .001), Vector3(at.x, -2, at.z)))
-					break
+	for tree: Vector4 in _course._scenery._trees:
+		_trees.append(Vector3(tree.x, tree.y, tree.w * .8 + .4))
 
 
-## One terrace. Returns a standing place for every spectator, facing the field.
+## One tiered alpine grandstand. Returns a standing place for every spectator, facing the field.
 func _stand(kit: Builder, front: Vector3, yaw: float, width: float, rows: int, roofed: bool) -> Array[Transform3D]:
 	var turn := Basis(Vector3.UP, yaw)
 	var depth := rows * .85
-	# Stand clear of sloping ground on a plinth.
 	front.y = 0
 	for x: float in [-.5, 0, .5]:
 		for z in 3:
@@ -134,8 +113,8 @@ func _stand(kit: Builder, front: Vector3, yaw: float, width: float, rows: int, r
 	for row in rows:
 		var top := .5 + row * .44
 		kit.box(Vector3(width, .44, .85), frame * Vector3(0, top - .22, -.425 - row*.85), Color("7f97b0") if row % 2 else Color("91a8bf"), turn)
-		kit.box(Vector3(width, .07, .3), frame * Vector3(0, top + .33, -.74 - row*.85), BLUE if row % 2 else Color("1a86c9"), turn)
-		kit.box(Vector3(width, .26, .05), frame * Vector3(0, top + .16, -.84 - row*.85), Color("0d3c68"), turn)
+		kit.box(Vector3(width, .07, .32), frame * Vector3(0, top + .33, -.74 - row*.85), BLUE if row % 2 else Color("1a86c9"), turn)
+		kit.box(Vector3(width, .26, .06), frame * Vector3(0, top + .16, -.84 - row*.85), Color("0d3c68"), turn)
 		var seats := int(width / .66)
 		for seat in seats:
 			if _rng.randf() < .2:
@@ -145,8 +124,8 @@ func _stand(kit: Builder, front: Vector3, yaw: float, width: float, rows: int, r
 			spots.append(Transform3D(turn * Basis(Vector3.UP, PI + _rng.randf_range(-.3, .3)), frame * spot))
 	var peak := .5 + rows * .44
 	if front.y > .02:
-		kit.box(Vector3(width + .2, front.y + .6, depth), frame * Vector3(0, -front.y*.5 - .3, -depth*.5), Color("6d88a3"), turn)
-	# Dark cladding below the terrace, sponsor boards towards the cameras.
+		kit.box(Vector3(width + .25, front.y + .6, depth), frame * Vector3(0, -front.y*.5 - .3, -depth*.5), STONE, turn)
+	# Dark cladding below the terrace, sponsor boards & crisp safety railing in front.
 	kit.box(Vector3(width, .5, .1), frame * Vector3(0, .25, -.02), NAVY, turn)
 	var boards := int(width / 3.4)
 	for i in boards:
@@ -154,32 +133,37 @@ func _stand(kit: Builder, front: Vector3, yaw: float, width: float, rows: int, r
 		var light := (i + rows) % 2 == 0
 		kit.sign_board(SPONSORS[(i + rows + int(absf(front.x))) % SPONSORS.size()], Vector2(width / boards - .12, .8), pos,
 			SNOW if light else BLUE, NAVY if light else SNOW, turn)
+	# Timber side cheeks with chamfered handrails & rear protective barrier.
 	for side in [-1, 1]:
 		var x: float = side * (width * .5 + .06)
 		var toe := frame * Vector3(x, 0, 0)
 		var heel := frame * Vector3(x, 0, -depth)
-		var rail := frame * Vector3(x, peak + .6, -depth)
-		var lip := frame * Vector3(x, 1.05, 0)
-		# Modern Nordic timber side cheeks with tubular steel handrails.
+		var rail := frame * Vector3(x, peak + .65, -depth)
+		var lip := frame * Vector3(x, 1.08, 0)
 		if side > 0:
 			kit.quad(toe, heel, rail, lip, TIMBER)
 		else:
 			kit.quad(heel, toe, lip, rail, TIMBER)
-		kit.cylinder(lip + Vector3.UP*.05, rail + Vector3.UP*.05, .055, .055, STEEL, 6)
-	kit.box(Vector3(width + .2, peak + .6, .12), frame * Vector3(0, (peak + .6) * .5, -depth - .06), Color("23486b"), turn)
+		kit.cylinder(lip + Vector3.UP*.06, rail + Vector3.UP*.06, .055, .055, STEEL, 6)
+		kit.beam(lip + Vector3.UP*.13, rail + Vector3.UP*.13, .05, SNOW)
+	kit.box(Vector3(width + .2, peak + .6, .14), frame * Vector3(0, (peak + .6) * .5, -depth - .07), Color("23486b"), turn)
+	kit.railing(frame * Vector3(-width * .5, peak + .55, -depth - .06), frame * Vector3(width * .5, peak + .55, -depth - .06), .45, 6, STEEL, DARK_TIMBER, true)
 	if roofed:
-		var pitch := turn * Basis(Vector3.RIGHT, .14)
-		var high := peak + 2.8
-		# Sleek Nordic timber-soffit & cantilevered steel canopy with snow cap.
-		kit.box(Vector3(width + .9, .12, depth + 1.0), frame * Vector3(0, high - .04, -depth*.48), TIMBER, pitch)
-		kit.box(Vector3(width + .95, .14, depth + 1.05), frame * Vector3(0, high + .06, -depth*.48), Color("2c4763"), pitch)
-		kit.box(Vector3(width + 1.0, .20, depth + 1.1), frame * Vector3(0, high + .22, -depth*.48), SNOW, pitch)
-		kit.box(Vector3(width + .95, .30, .09), frame * Vector3(0, high - .30, .48), ORANGE, turn)
-		kit.box(Vector3(width + .95, .08, .11), frame * Vector3(0, high - .48, .48), MINT, turn)
+		var pitch := turn * Basis(Vector3.RIGHT, .16)
+		var high := peak + 2.85
+		# Alpine timber-soffit & steel-truss cantilevered roof canopy with snow blanket & icicles.
+		kit.box(Vector3(width + 1.0, .14, depth + 1.2), frame * Vector3(0, high - .05, -depth*.48), TIMBER, pitch)
+		kit.box(Vector3(width + 1.05, .15, depth + 1.25), frame * Vector3(0, high + .06, -depth*.48), Color("2c4763"), pitch)
+		kit.box(Vector3(width + 1.15, .26, depth + 1.35), frame * Vector3(0, high + .25, -depth*.48), SNOW, pitch)
+		kit.box(Vector3(width + 1.05, .32, .10), frame * Vector3(0, high - .32, .56), ORANGE, turn)
+		kit.box(Vector3(width + 1.05, .09, .12), frame * Vector3(0, high - .50, .56), PALE, turn)
+		kit.icicle_row(frame * Vector3(-width * .52, high - .54, .56), frame * Vector3(width * .52, high - .54, .56), int(width * 1.1), 0.30)
 		for i in 4:
 			var x := (i / 3.0 - .5) * (width - .3)
-			kit.cylinder(frame * Vector3(x, 0, -depth - .18), frame * Vector3(x, high + .26, -depth - .18), .095, .082, STEEL, 6)
-			kit.cylinder(frame * Vector3(x, high - .95, -depth - .12), frame * Vector3(x, high - .16, -depth*.30), .058, .050, STEEL, 6)
+			# Heavy steel rear columns + diagonal roof trusses.
+			kit.cylinder(frame * Vector3(x, 0, -depth - .18), frame * Vector3(x, high + .28, -depth - .18), .10, .085, STEEL, 6)
+			kit.cylinder(frame * Vector3(x, high - 1.05, -depth - .14), frame * Vector3(x, high - .16, -depth*.18), .060, .052, STEEL, 6)
+			kit.cylinder(frame * Vector3(x, high - .30, -depth - .14), frame * Vector3(x, high - .50, .35), .050, .042, DARK_TIMBER, 5)
 	return spots
 
 
@@ -198,7 +182,7 @@ func _finish_fans(kit: Builder) -> Array[Transform3D]:
 		var turn := Basis(Vector3.UP, atan2(-_course.track_direction(d).z, _course.track_direction(d).x))
 		var foot := _beside(d + 1.5, 7.6).origin
 		for x: float in [-1.7, 1.7]:
-			kit.box(Vector3(.07, 1.1, .07), foot + turn.x * x + Vector3.UP*.5, NAVY, turn)
+			kit.box(Vector3(.08, 1.12, .08), foot + turn.x * x + Vector3.UP*.5, NAVY, turn)
 		var light := d % 8 > 0
 		kit.sign_board(SPONSORS[d / 4 % SPONSORS.size()], Vector2(3.5, .66), foot + Vector3.UP*.66,
 			SNOW if light else BLUE, NAVY if light else SNOW, turn * Basis(Vector3.UP, PI))
@@ -236,77 +220,66 @@ func _ground(at: Vector3) -> float:
 	return _course._scenery.land.height(at.x, at.z)
 
 
-## Two low-poly figures share this recipe. Four sides make the plain one for
-## the terraces, where the next row hides legs, gloves and bells.
-## UV.x names the body part and UV.y the arm for stadium_crowd.gdshader.
+## A spectator in a winter coat. UV.x names the body part and UV.y the arm for stadium_crowd.gdshader.
 func _spectator(sides: int) -> ArrayMesh:
 	var skin := SurfaceTool.new()
 	skin.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var plain := sides == 4
+	var plain := sides <= 6
 	if plain:
-		_tube(skin, Vector2(1, 0), 4, [Vector4(0, -.02, .16, .1), Vector4(0, .84, .2, .12)], false)
-	for x: float in ([] if plain else [-.1, .1]):
-		_tube(skin, Vector2(1, 0), 4, [Vector4(x, -.3, .085, .1), Vector4(x, .84, .1, .12)], false)
-	var coat: Array[Vector4] = [Vector4(0, .72, .215, .165), Vector4(0, 1.38, .225, .145), Vector4(0, 1.47, .08, .08)]
-	if not plain:
-		coat.insert(1, Vector4(0, 1.1, .19, .15))
-	_tube(skin, Vector2(0, 0), sides, coat, false)
-	_tube(skin, Vector2(4, 0), sides, [Vector4(0, 1.4, .15, .14), Vector4(0, 1.52, .12, .115)], false)
-	_tube(skin, Vector2(2, 0), sides, [Vector4(0, 1.47, .095, .1), Vector4(0, 1.68, .115, .125)], false)
-	_tube(skin, Vector2(3, 0), sides, [Vector4(0, 1.645, .125, .135), Vector4(0, 1.77, .11, .12), Vector4(0, 1.87, .03, .03)], true)
-	skin.set_uv(Vector2(3.3, 0))
-	skin.set_normal(Vector3.FORWARD)
-	for corner: Vector2 in [Vector2(-1, 0), Vector2(1, 0), Vector2(1, 1), Vector2(-1, 0), Vector2(1, 1), Vector2(-1, 1)]:
-		skin.add_vertex(Vector3(corner.x * .085, 1.585 + corner.y * .042, -.135))
+		_tube(skin, Vector2(1, 0), 5, [Vector4(0, -.02, .15, .10), Vector4(0, .80, .19, .13)])
+	for x: float in ([] if plain else [-.095, .095]):
+		_tube(skin, Vector2(1, 0), 6, [Vector4(x, -.3, .070, .085), Vector4(x, .10, .066, .078), Vector4(x, .45, .074, .086), Vector4(x, .84, .098, .118)])
+	# Coat: hem, waist, chest, and shoulders that slope into the collar.
+	_tube(skin, Vector2(0, 0), sides, [Vector4(0, .66, .208, .158), Vector4(0, .98, .188, .146), Vector4(0, 1.24, .212, .152),
+		Vector4(0, 1.38, .205, .132), Vector4(0, 1.455, .125, .098), Vector4(0, 1.50, .070, .075)])
+	_tube(skin, Vector2(4, 0), sides, [Vector4(0, 1.43, .098, .098), Vector4(0, 1.475, .090, .094), Vector4(0, 1.51, .070, .076)])
+	_tube(skin, Vector2(2, 0), sides, [Vector4(0, 1.49, .048, .055), Vector4(0, 1.53, .066, .082), Vector4(0, 1.60, .078, .096), Vector4(0, 1.67, .080, .098)])
+	_tube(skin, Vector2(3, 0), sides, [Vector4(0, 1.645, .086, .103), Vector4(0, 1.70, .087, .104),
+		Vector4(0, 1.755, .068, .082), Vector4(0, 1.785, .034, .040), Vector4(0, 1.792, .004, .004)])
 	for side in [-1, 1]:
-		_tube(skin, Vector2(0, side), 4, [Vector4(side*.245, .84, .042, .048), Vector4(side*.225, 1.4, .058, .07)], not plain)
+		_tube(skin, Vector2(0, side), 5, [Vector4(side*.25, .86, .038, .044), Vector4(side*.245, 1.10, .050, .056),
+			Vector4(side*.225, 1.34, .062, .072), Vector4(side*.175, 1.42, .040, .050)])
 		if not plain:
-			_tube(skin, Vector2(4, side), 4, [Vector4(side*.245, .74, .042, .048), Vector4(side*.245, .85, .048, .054)], false)
-	# Everyone carries all props. The shader folds away the ones not in use.
-	_tube(skin, Vector2(5, 1), 3, [Vector4(.235, -.32, .014, .014), Vector4(.235, .8, .014, .014)], false)
+			_tube(skin, Vector2(1, side), 5, [Vector4(side*.25, .74, .018, .024), Vector4(side*.25, .79, .036, .044), Vector4(side*.25, .87, .032, .038)])
+	# Everyone carries both props. The shader folds away the ones not in use.
+	_tube(skin, Vector2(5, 1), 3, [Vector4(.235, .10, .008, .008), Vector4(.235, .8, .008, .008)])
 	var strips := 2 if plain else 3
-	var fly := .68 / strips
+	var fly := .42 / strips
 	for face: bool in [false, true]:
 		for i in strips:
-			var x := .245 + i * fly
-			var corners: Array[Vector3] = [Vector3(x, -.3, 0), Vector3(x + fly, -.3, 0), Vector3(x + fly, .14, 0), Vector3(x, .14, 0)]
+			var x := .240 + i * fly
+			var corners: Array[Vector3] = [Vector3(x, .11, 0), Vector3(x + fly, .11, 0), Vector3(x + fly, .39, 0), Vector3(x, .39, 0)]
 			for k: int in ([0, 1, 2, 0, 2, 3] if face else [0, 2, 1, 0, 3, 2]):
 				skin.set_uv(Vector2(6.3 if i % 2 else 6.0, 1))
 				skin.set_normal(Vector3(0, .5, .86 if face else -.86))
 				skin.add_vertex(corners[k])
 	if not plain:
-		_tube(skin, Vector2(7, 1), 4, [Vector4(.235, .54, .1, .08), Vector4(.235, .74, .045, .04)], true)
+		_tube(skin, Vector2(7, 1), 5, [Vector4(.235, .62, .045, .038), Vector4(.235, .72, .026, .022), Vector4(.235, .73, .004, .004)])
+	skin.index()
 	var mesh := skin.commit()
 	mesh.surface_set_material(0, _crowd)
 	return mesh
 
 
-## Loft of elliptical rings given as x, y, radius x and radius z, bottom up.
-func _tube(skin: SurfaceTool, part: Vector2, sides: int, rings: Array[Vector4], capped: bool) -> void:
+## Loft of elliptical rings given as x, y, radius x and radius z, bottom up, with smooth normals.
+func _tube(skin: SurfaceTool, part: Vector2, sides: int, rings: Array[Vector4]) -> void:
 	skin.set_uv(part)
-	# The flats of a four-sided ring lie well inside its radius.
-	var scale := 1.32 if sides == 4 else 1.05
+	var scale := 1.0 / lerpf(cos(PI / sides), 1.0, .5)
+	var corner := func(r: int, i: int) -> void:
+		var a := TAU * i / sides
+		var ring := rings[r]
+		var low := rings[maxi(r - 1, 0)]
+		var high := rings[mini(r + 1, rings.size() - 1)]
+		var lean := (low.z + low.w - high.z - high.w) * .5 / maxf(high.y - low.y, .001)
+		skin.set_normal(Vector3(sin(a) / ring.z, 0, cos(a) / ring.w).normalized() + Vector3.UP * lean)
+		skin.add_vertex(Vector3(ring.x + sin(a) * ring.z * scale, ring.y, cos(a) * ring.w * scale))
 	for r in rings.size() - 1:
 		for i in sides:
-			var p: Array[Vector3] = []
-			for ring: Vector4 in [rings[r], rings[r + 1]]:
-				for a: float in [TAU * (i + .5) / sides, TAU * (i + 1.5) / sides]:
-					p.append(Vector3(ring.x + cos(a)*ring.z*scale, ring.y, sin(a)*ring.w*scale))
-			skin.set_normal((p[1] - p[0]).cross(p[2] - p[0]).normalized() * -1)
-			for corner in [0, 1, 2, 1, 3, 2]:
-				skin.add_vertex(p[corner])
-	if capped:
-		var top := rings[-1]
-		skin.set_normal(Vector3.UP)
-		for i in range(1, sides - 1):
-			for k: int in [0, i, i + 1]:
-				var a := TAU * (k + .5) / sides
-				skin.add_vertex(Vector3(top.x + cos(a)*top.z*scale, top.y, sin(a)*top.w*scale))
+			for k: Vector2i in [Vector2i(r, i), Vector2i(r + 1, i + 1), Vector2i(r, i + 1), Vector2i(r, i), Vector2i(r + 1, i), Vector2i(r + 1, i + 1)]:
+				corner.call(k.x, k.y)
 
 
 func _populate(spots: Array[Transform3D], mesh: Mesh) -> void:
-	# Neighbors share a club. Shuffling afterwards lets quality 0 draw the
-	# first half of the instances and still thin the whole crowd evenly.
 	var order := range(spots.size())
 	for i in range(order.size() - 1, 0, -1):
 		var j := _rng.randi_range(0, i)
@@ -322,11 +295,13 @@ func _populate(spots: Array[Transform3D], mesh: Mesh) -> void:
 	for slot in spots.size():
 		var i: int = order[slot]
 		var club: Array = CLUBS[(i / 6 + i / 29 * 3) % CLUBS.size()] if _rng.randf() < .72 else CLUBS[_rng.randi() % CLUBS.size()]
-		var coat := Color(club[_rng.randi() % 2]).srgb_to_linear() * _rng.randf_range(.7, 1.15)
+		var coat := Color(club[_rng.randi() % 2]).srgb_to_linear() * _rng.randf_range(.45, 1.0)
+		if _rng.randf() < .55:
+			# Most people own a dark coat.
+			coat = Color(["24272c", "2b2f3a", "3a3632", "1c1d20", "4a4d50"][_rng.randi() % 5]).srgb_to_linear() * _rng.randf_range(.8, 1.3)
 		var accent := Color(club[2]).srgb_to_linear()
 		var prop := _rng.randf()
-		# Terrace fans have no bell to ring and simply wave their free hand.
-		var held := 1 if prop < .13 else (3 if prop < .22 else (2 if prop < .33 else 0))
+		var held := 1 if prop < .07 else (2 if prop < .12 else 0)
 		var tall := _rng.randf_range(.88, 1.07)
 		batch.set_instance_transform(slot, spots[i] * Transform3D(Basis.from_scale(Vector3(_rng.randf_range(.94, 1.12), tall, 1)), Vector3.ZERO))
 		batch.set_instance_color(slot, Color(coat.r, coat.g, coat.b, _rng.randf()))
@@ -339,72 +314,134 @@ func _populate(spots: Array[Transform3D], mesh: Mesh) -> void:
 	add_child(node)
 
 
-## Commentary cabin between the halves of the main stand.
+## Gorgeous multi-story Tyrolean Alpine Timing House / Commentary Chalet between the main stands.
 func _booth(kit: Builder) -> void:
 	var p := BOOTH
 	var turn := Basis(Vector3.UP, PI)
-	var roof_tilt := Basis(Vector3.RIGHT, -.08)
-	kit.beveled_box(Vector3(6.6, 3.1, 4.6), p + Vector3.UP*1.55, NAVY, Basis.IDENTITY, .18)
-	kit.beveled_box(Vector3(7.1, 2.35, 5.0), p + Vector3.UP*4.28, TIMBER, Basis.IDENTITY, .16)
-	kit.beveled_box(Vector3(7.3, .22, 5.6), p + Vector3(0, 3.1, -.25), SNOW, Basis.IDENTITY, .06)
-	# Cantilevered Nordic timber-and-steel roof overhang.
-	kit.box(Vector3(8.1, .16, 6.5), p + Vector3(0, 5.58, -.35), Color("2c4763"), roof_tilt)
-	kit.box(Vector3(8.2, .26, 6.6), p + Vector3(0, 5.78, -.35), SNOW, roof_tilt)
-	kit.box(Vector3(8.1, .12, .12), p + Vector3(0, 5.38, -3.52), ORANGE)
-	# Corner steel mullions framing the panoramic broadcast windows.
+
+	# Heavy stone-masonry foundation plinth + chamfered base ledge.
+	kit.beveled_box(Vector3(7.0, 1.35, 5.0), p + Vector3.UP * 0.68, STONE, Basis.IDENTITY, .14)
+	kit.beveled_box(Vector3(7.2, 0.16, 5.2), p + Vector3.UP * 1.38, Color("76859b"), Basis.IDENTITY, .06)
+	# Lower Tyrolean lime-plaster & navy timing-control floor.
+	kit.beveled_box(Vector3(6.8, 1.95, 4.8), p + Vector3.UP * 2.35, NAVY, Basis.IDENTITY, .12)
+	# Upper warm spruce timber-framed broadcast story with horizontal log trim.
+	kit.beveled_box(Vector3(7.2, 2.55, 5.2), p + Vector3.UP * 4.55, TIMBER, Basis.IDENTITY, .12)
+	for y_log: float in [3.45, 4.10, 4.75, 5.40]:
+		kit.box(Vector3(7.34, 0.09, 5.34), p + Vector3.UP * y_log, DARK_TIMBER)
+	# Corner dark-timber structural pilasters.
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			kit.box(Vector3(0.28, 5.75, 0.28), p + Vector3(sx * 3.55, 2.95, sz * 2.55), DARK_TIMBER)
+
+	# Carved wraparound wooden viewing balcony on the front (facing the range at -Z).
+	kit.beveled_box(Vector3(7.8, 0.22, 6.2), p + Vector3(0, 3.28, -.45), DARK_TIMBER, Basis.IDENTITY, .06)
+	kit.railing(p + Vector3(-3.75, 3.38, -3.45), p + Vector3(3.75, 3.38, -3.45), 0.92, 10, DARK_TIMBER, TIMBER, true)
 	for side in [-1, 1]:
-		kit.cylinder(p + Vector3(side * 3.52, 3.18, -2.52), p + Vector3(side * 3.52, 5.45, -2.52), .07, .07, STEEL, 6)
-	kit.glow = Vector2(1, 0)
+		kit.railing(p + Vector3(side * 3.75, 3.38, -3.45), p + Vector3(side * 3.75, 3.38, -2.55), 0.92, 2, DARK_TIMBER, TIMBER, true)
+		kit.beam(p + Vector3(side * 3.45, 2.55, -2.45), p + Vector3(side * 3.72, 3.25, -3.35), 0.12, DARK_TIMBER)
+		# Gable triangular timber infill on the left/right walls.
+		var gx: float = side * 3.60
+		kit.tri(
+			p + Vector3(gx, 5.82, 2.60 * side),
+			p + Vector3(gx, 5.82, -2.60 * side),
+			p + Vector3(gx, 7.65, 0.0),
+			TIMBER
+		)
+
+	# Deep overhanging pitched Tyrolean gable roof with exposed rafters, snow blanket & icicles!
+	kit.pitched_roof(p + Vector3(0, 5.80, -0.15), 8.6, 3.65, 1.95, DARK_TIMBER, Color("2a425a"), Basis.IDENTITY, true)
+
+	# Panoramic warm-glowing broadcast booth windows on the front (-Z) & mullioned shuttered windows on flanks.
 	for i in 4:
-		kit.box(Vector3(1.42, 1.28, .08), p + Vector3((i - 1.5)*1.62, 4.35, -2.52), Color("ffbf64"))
-	kit.text("BIATHLON VR", p + Vector3(0, 2.25, -2.37), .95, SNOW, turn)
-	kit.text("WORLD SERIES", p + Vector3(0, 1.45, -2.37), .5, MINT, turn)
+		var win_pos := p + Vector3((i - 1.5) * 1.64, 4.60, -2.62)
+		kit.mullioned_window(win_pos, Vector2(1.36, 1.24), DARK_TIMBER, Color("ffbf64"), SHUTTER, turn, false)
+	for side in [-1, 1]:
+		var flank_rot := Basis(Vector3.UP, side * PI * 0.5)
+		kit.mullioned_window(p + Vector3(side * 3.62, 4.55, 0.0), Vector2(1.45, 1.25), DARK_TIMBER, Color("ffbf64"), SHUTTER, flank_rot, true)
+		kit.mullioned_window(p + Vector3(side * 3.42, 2.25, 0.0), Vector2(1.25, 1.05), DARK_TIMBER, Color("ffbf64"), SHUTTER, flank_rot, true)
+
+	# Illuminated venue signage on the lower front facade.
+	kit.glow = Vector2(1, 0)
+	kit.text("SKARNFELL", p + Vector3(0, 2.45, -2.46), .95, SNOW, turn)
+	kit.text("RACE CONTROL", p + Vector3(0, 1.65, -2.46), .50, PALE, turn)
 	kit.glow = Vector2.ZERO
-	kit.truss(p + Vector3(0, 5.85, .5), p + Vector3(0, 10.6, .5), .36, 6, STEEL)
+
+	# Alpine stone-clad chimney + sleek steel broadcast timing truss mast.
+	kit.beveled_box(Vector3(0.95, 2.95, 0.95), p + Vector3(2.4, 7.2, 1.2), STONE, Basis.IDENTITY, .06)
+	kit.box(Vector3(1.14, 0.16, 1.14), p + Vector3(2.4, 8.70, 1.2), DARK_TIMBER)
+	kit.box(Vector3(1.12, 0.22, 1.12), p + Vector3(2.4, 8.88, 1.2), SNOW)
+	kit.truss(p + Vector3(-1.8, 7.5, .4), p + Vector3(-1.8, 11.4, .4), .36, 5, STEEL)
 
 
 func _podium(kit: Builder) -> void:
 	var p := PODIUM
 	var turn := Basis(Vector3.UP, PI)
-	kit.beveled_box(Vector3(6.4, .18, 3.8), p + Vector3(0, .07, .3), Color("9fb7ce"), Basis.IDENTITY, .12)
+	# Stone & timber championship stage platform.
+	kit.beveled_box(Vector3(6.8, .22, 4.1), p + Vector3(0, .09, .3), STONE, Basis.IDENTITY, .14)
+	kit.beveled_box(Vector3(6.5, .08, 3.8), p + Vector3(0, .21, .3), Color("9fb7ce"), Basis.IDENTITY, .08)
 	# From behind the mats the winner stands in the middle, second on the left.
-	for step: Array in [[0.0, .82, "1", Color("ffc93c")], [1.35, .56, "2", Color("d5dee8")], [-1.35, .38, "3", Color("d98a4e")]]:
-		var at := p + Vector3(step[0], step[1]*.5 + .14, 0)
-		kit.beveled_box(Vector3(1.3, step[1], 1.15), at, SNOW, Basis.IDENTITY, .06)
-		kit.beveled_box(Vector3(1.34, .08, 1.19), at + Vector3.UP*step[1]*.5, step[3], Basis.IDENTITY, .03)
-		kit.text(step[2], at + Vector3(0, -.02, -.59), .5, NAVY, turn)
-	kit.beveled_box(Vector3(6.1, 2.55, .14), p + Vector3(0, 1.65, 1.6), NAVY, Basis.IDENTITY, .06)
-	kit.arch(p + Vector3(0, 2.90, 1.6), 6.0, 0.55, 0.14, MINT, Basis.IDENTITY, 10)
+	for step: Array in [[0.0, .86, "1", TIMBER], [1.38, .58, "2", TIMBER], [-1.38, .40, "3", TIMBER]]:
+		var at := p + Vector3(step[0], step[1]*.5 + .22, 0)
+		kit.beveled_box(Vector3(1.32, step[1], 1.18), at, PLASTER, Basis.IDENTITY, .06)
+		kit.beveled_box(Vector3(1.36, .09, 1.22), at + Vector3.UP*step[1]*.5, step[3], Basis.IDENTITY, .03)
+		kit.text(step[2], at + Vector3(0, -.02, -.60), .52, NAVY, turn)
+	# Backdrop wall in a timber frame.
+	kit.beveled_box(Vector3(6.4, 2.65, .18), p + Vector3(0, 1.72, 1.65), NAVY, Basis.IDENTITY, .07)
+	for side in [-1, 1]:
+		kit.beveled_box(Vector3(0.24, 2.85, 0.28), p + Vector3(side * 3.15, 1.70, 1.65), TIMBER, Basis.IDENTITY, .04)
 	for i in 4:
 		var side := -1 if i % 2 else 1
-		kit.text(SPONSORS[i], p + Vector3(side*1.45, 1.35 + i / 2*.95, 1.52), .34 if i % 3 else .5, MINT if i % 3 else SNOW, turn)
+		kit.text(SPONSORS[i], p + Vector3(side*1.48, 1.42 + i / 2*.95, 1.54), .34 if i % 3 else .50, PALE if i % 3 else SNOW, turn)
 	for side in [-1, 1]:
-		kit.cylinder(p + Vector3(side*2.6, 1.6, 1.7), p + Vector3(side*2.6, 0, 2.7), .055, .065, STEEL, 6)
+		kit.cylinder(p + Vector3(side*2.65, 1.65, 1.75), p + Vector3(side*2.65, 0, 2.75), .055, .068, STEEL, 6)
 
 
-## Sculpted parabolic Nordic crown rib atop the finish gantry.
+## Sculpted Start/Finish Gantry Arch with chamfered alpine pillars, laminated-timber & steel
+## parabolic arch ribs, overhead timing bar trim, and snow-draped crest.
 func _finish_crown(kit: Builder) -> void:
 	var rot := Basis(Vector3.UP, PI * 0.5)
-	kit.arch(BiathlonCourse.START + Vector3(0, 6.72, 0), 11.2, 1.45, 0.22, TIMBER, rot, 12)
-	kit.arch(BiathlonCourse.START + Vector3(0, 6.90, 0), 11.3, 1.48, 0.14, SNOW, rot, 12)
-	kit.arch(BiathlonCourse.START + Vector3(0, 6.58, 0), 10.6, 1.22, 0.09, MINT, rot, 10)
+	var base := BiathlonCourse.START
+	# Chamfered stone-and-timber reinforcement plinths at the arch feet.
+	for side in [-1, 1]:
+		var foot := base + Vector3(0, 0, side * 5.75)
+		kit.beveled_box(Vector3(0.85, 1.15, 0.85), foot + Vector3.UP * 0.55, STONE, Basis.IDENTITY, .10)
+		kit.beveled_box(Vector3(0.62, 5.45, 0.62), foot + Vector3.UP * 3.85, DARK_TIMBER, Basis.IDENTITY, .08)
+		kit.box(Vector3(0.74, 0.12, 0.74), foot + Vector3.UP * 6.68, SNOW)
+	# Layered parabolic laminated-timber, steel and snow-crest arch ribs.
+	kit.arch(base + Vector3(0, 6.72, 0), 11.4, 1.55, 0.24, TIMBER, rot, 14)
+	kit.arch(base + Vector3(0, 6.94, 0), 11.5, 1.58, 0.16, SNOW, rot, 14)
+	# Radial steel truss struts linking the lower gantry beam to the parabolic crown.
+	for i in range(-4, 5):
+		var z_off := i * 1.15
+		var t := (z_off / 5.7)
+		var arch_y := 6.72 + 1.55 * (1.0 - t * t)
+		kit.cylinder(base + Vector3(0, 6.55, z_off), base + Vector3(0, arch_y, z_off), 0.036, 0.032, STEEL, 5)
 
 
+## Tall stadium floodlight towers with stone footings, lattice truss masts,
+## maintenance catwalk platform, and hooded multi-lamp floodlight arrays.
 func _masts(kit: Builder) -> void:
 	for mast: Array in [[Vector3(25.2, 0, 1), Vector3(-6, 0, -14)], [Vector3(-18.7, 0, 1.6), Vector3(6, 0, -14)],
 			[Vector3(18.8, 0, -46.5), Vector3(2, 0, -24)], [Vector3(-18.8, 0, -46.5), Vector3(-2, 0, -24)],
 			[Vector3(20, 0, 35), Vector3(20, 0, 15)], [Vector3(-36.5, 0, 19.5), Vector3(-14, 0, 8)]]:
 		var foot: Vector3 = mast[0]
-		var top := foot + Vector3.UP*12.5
-		kit.box(Vector3(.9, .5, .9), foot + Vector3.UP*.2, Color("6d88a3"))
-		kit.truss(foot, top, .42, 7, STEEL)
+		var top := foot + Vector3.UP * 12.6
+		kit.beveled_box(Vector3(1.15, .65, 1.15), foot + Vector3.UP * .30, STONE, Basis.IDENTITY, .10)
+		kit.truss(foot + Vector3.UP * .5, top, .46, 8, STEEL)
 		var turn := Basis.looking_at(top - mast[1])
-		kit.box(Vector3(2.9, 1.5, .16), top, NAVY, turn)
-		kit.glow = Vector2(0, 1)
+		# Cantilevered service catwalk below the lamp head.
+		kit.box(Vector3(3.1, .10, .75), top - Vector3.UP * .95 - turn.z * .25, Color("3c5268"), turn)
+		# Main floodlight frame + top snow hood.
+		kit.beveled_box(Vector3(3.1, 1.65, .20), top, NAVY, turn, .06)
+		kit.box(Vector3(3.2, .14, .34), top + turn.y * .86, SNOW, turn)
+		# 8 individual hooded stadium lamps.
 		for i in 4:
 			for row in 2:
-				kit.box(Vector3(.56, .56, .1), top + turn * Vector3((i - 1.5)*.69, (row - .5)*.68, .1), Color("fff1d6"), turn)
-		kit.glow = Vector2.ZERO
+				var lamp_pos := top + turn * Vector3((i - 1.5) * .72, (row - .5) * .72, .12)
+				kit.box(Vector3(.62, .62, .14), lamp_pos - turn.z * .04, DARK_TIMBER, turn)
+				kit.glow = Vector2(0, 1)
+				kit.box(Vector3(.52, .52, .08), lamp_pos + turn.z * .05, Color("fff3db"), turn)
+				kit.glow = Vector2.ZERO
 
 
 ## Truss tower left of the range, angled to the mats. A painted event board
@@ -413,13 +450,15 @@ func _scoreboard_tower(kit: Builder) -> void:
 	var frame := _scoreboard_frame()
 	var turn := frame.basis
 	for side in [-1, 1]:
-		kit.truss(frame * Vector3(side*4.1, -5.1, -.5), frame * Vector3(side*4.1, 3.1, -.5), .5, 9, STEEL)
-	kit.box(Vector3(8.6, 5.5, .4), frame * Vector3(0, 0, -.25), NAVY, turn)
-	kit.box(Vector3(8.8, .2, .7), frame * Vector3(0, 2.84, -.25), SNOW, turn)
-	kit.box(Vector3(8.6, .1, .44), frame * Vector3(0, -2.7, -.25), MINT, turn)
+		kit.beveled_box(Vector3(0.95, 0.65, 0.95), frame * Vector3(side * 4.1, -5.0, -.5), STONE, turn, .08)
+		kit.truss(frame * Vector3(side*4.1, -5.1, -.5), frame * Vector3(side*4.1, 3.1, -.5), .52, 9, STEEL)
+	kit.beveled_box(Vector3(8.8, 5.7, .45), frame * Vector3(0, 0, -.25), NAVY, turn, .12)
+	kit.box(Vector3(9.1, .28, .85), frame * Vector3(0, 2.94, -.22), SNOW, turn)
+	kit.icicle_row(frame * Vector3(-4.3, 2.78, .12), frame * Vector3(4.3, 2.78, .12), 10, 0.28)
+	kit.box(Vector3(8.8, .12, .48), frame * Vector3(0, -2.80, -.25), PALE, turn)
 	kit.glow = Vector2(1, 0)
-	kit.text("BIATHLON VR", frame * Vector3(0, 1.0, 0), 1.7, SNOW, turn)
-	kit.text("WORLD SERIES", frame * Vector3(0, -.35, 0), .92, MINT, turn)
+	kit.text("SKARNFELL", frame * Vector3(0, 1.0, 0), 1.15, SNOW, turn)
+	kit.text("WORLD SERIES", frame * Vector3(0, -.35, 0), .92, PALE, turn)
 	kit.text("BRELVIK TIMING", frame * Vector3(0, -1.8, 0), .5, Color("8fb4d6"), turn)
 	kit.glow = Vector2.ZERO
 
@@ -462,15 +501,15 @@ func _paint_scoreboard() -> void:
 	var font := ThemeDB.fallback_font
 	_canvas.draw_rect(Rect2(Vector2.ZERO, SCREEN), Color("0a1c30"))
 	_canvas.draw_rect(Rect2(0, 0, SCREEN.x, 62), BLUE)
-	_canvas.draw_rect(Rect2(0, 62, SCREEN.x, 5), MINT)
+	_canvas.draw_rect(Rect2(0, 62, SCREEN.x, 5), PALE)
 	_canvas.draw_string(font, Vector2(24, 46), "STANDINGS", HORIZONTAL_ALIGNMENT_LEFT, -1, 40)
 	for i in mini(6, _rows.size()):
 		var row: Dictionary = _rows[i]
 		var y := 74 + i*54
 		var local: bool = row.get("local", false)
 		_canvas.draw_rect(Rect2(12, y, SCREEN.x - 24, 48), Color("17706f") if local else (Color("12304d") if i % 2 else Color("0f2740")))
-		_canvas.draw_rect(Rect2(12, y, 12, 48), row.get("color", MINT))
-		_canvas.draw_string(font, Vector2(38, y + 38), str(row.get("rank", i + 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 38, MINT)
+		_canvas.draw_rect(Rect2(12, y, 12, 48), row.get("color", PALE))
+		_canvas.draw_string(font, Vector2(38, y + 38), str(row.get("rank", i + 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 38, PALE)
 		_canvas.draw_string(font, Vector2(92, y + 38), str(row.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, 300, 36)
 		var time := float(row.get("time", 0))
 		var gap := float(row.get("gap", 0))
@@ -488,16 +527,16 @@ func _build_cloth() -> void:
 	var flags: Array[Array] = []
 	for i in 7:
 		var club: Array = CLUBS[i]
-		var pole := BOOTH + Vector3((i - 3)*4.6, 8.4, 2.8)
+		var pole := BOOTH + Vector3((i - 3)*4.6, 8.6, 3.2)
 		if i != 3:
 			flags.append([pole, 2.1, 1.3, 1, i % 4, club[0], club[2]])
-			kit.cylinder(pole - Vector3.UP*8.4, pole + Vector3.UP*.15, .052, .034, STEEL, 6)
-			kit.beveled_box(Vector3(.11, .11, .11), pole + Vector3.UP*.18, Color("ffc93c"), Basis.IDENTITY, .03)
+			kit.cylinder(pole - Vector3.UP*8.6, pole + Vector3.UP*.15, .052, .034, STEEL, 6)
+			kit.beveled_box(Vector3(.11, .11, .11), pole + Vector3.UP*.18, Color("8d6a3a"), Basis.IDENTITY, .03)
 	for i in 3:
 		var pole := PODIUM + Vector3((i - 1)*2.2, 5.6 + (.7 if i == 1 else 0.0), 2.2)
 		flags.append([pole, 1.7, 1.05, 1, [1, 2, 0][i], CLUBS[[1, 0, 2][i]][0], CLUBS[[1, 0, 2][i]][2]])
 		kit.cylinder(Vector3(pole.x, 0.0, pole.z), pole + Vector3.UP*.14, .048, .032, STEEL, 6)
-		kit.beveled_box(Vector3(.10, .10, .10), pole + Vector3.UP*.16, Color("ffc93c"), Basis.IDENTITY, .03)
+		kit.beveled_box(Vector3(.10, .10, .10), pole + Vector3.UP*.16, Color("8d6a3a"), Basis.IDENTITY, .03)
 	for i in 8:
 		var side := -1 if i % 2 else 1
 		var d: float = [24, 60, 94, 128, 168, 200, 246, 290][i]
@@ -506,7 +545,7 @@ func _build_cloth() -> void:
 		kit.cylinder(foot - Vector3.UP*.2, foot + Vector3.UP*4.42, .046, .030, STEEL, 6)
 	for side in [-1, 1]:
 		# Hanging banners dress the outside of the finish arch.
-		flags.append([BiathlonCourse.START + Vector3(-.36, 4.9, side*6.35 - .42), .84, 3.9, 2, 4, "123452" if side > 0 else "ef641f", "22e6b3" if side > 0 else "ffffff"])
+		flags.append([BiathlonCourse.START + Vector3(-.36, 4.9, side*6.35 - .42), .84, 3.9, 2, 4, "1a222d" if side > 0 else "2f4d7a", "c4c8ca"])
 		kit.cylinder(BiathlonCourse.START + Vector3(0, 4.95, side*5.6), BiathlonCourse.START + Vector3(-.36, 4.95, side*6.8), .04, .035, STEEL, 6)
 	kit.commit(self, false)
 	var batch := MultiMesh.new()
@@ -537,6 +576,18 @@ func _build_clock() -> void:
 		for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
 			surface.set_uv(corner)
 			surface.add_vertex(BiathlonCourse.START + Vector3(face*.185, 6.2, 0) + turn * Vector3((corner.x - .5)*3.5, (.5 - corner.y)*.9, 0))
+	# A small one beside the start counts the athletes off, as at a real start gate.
+	var gate := BiathlonCourse.START + Vector3(5.2, 1.32, -2.9)
+	var toward := Basis(Vector3.UP, -PI/2 + .45)
+	var kit := Builder.new()
+	kit.box(Vector3(.92, .34, .10), gate - toward.z*.056, NAVY, toward)
+	for side in [-1, 1]:
+		var top: Vector3 = gate + toward.x*side*.28 - toward.z*.056
+		kit.cylinder(Vector3(top.x, 0, top.z), top, .022, .022, STEEL, 6)
+	kit.commit(self, false)
+	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+		surface.set_uv(corner)
+		surface.add_vertex(gate + toward * Vector3((corner.x - .5)*.86, (.5 - corner.y)*.26, 0))
 	_clock.shader = preload("res://scripts/stadium_clock.gdshader")
 	surface.set_material(_clock)
 	var node := MeshInstance3D.new()
@@ -545,69 +596,20 @@ func _build_clock() -> void:
 	add_child(node)
 
 
-## Drives the clock over the finish line.
+## Drives the clocks over the finish line and at the start. Before the start they count down.
 func race_clock(seconds: float) -> void:
 	_clock.set_shader_parameter("seconds", maxf(0, seconds))
 
 
-func _build_confetti() -> void:
-	var paper := QuadMesh.new()
-	paper.size = Vector2(.085, .055)
-	_paper.shader = preload("res://scripts/stadium_confetti.gdshader")
-	paper.material = _paper
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.use_colors = true
-	batch.use_custom_data = true
-	batch.mesh = paper
-	batch.instance_count = 420
-	for i in batch.instance_count:
-		var at := BiathlonCourse.START + Vector3(_rng.randf_range(-7, 9), _rng.randf_range(5.6, 9), _rng.randf_range(-7, 9))
-		batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, at))
-		batch.set_instance_color(i, ([MINT, ORANGE, Color("ffd23f"), Color("2b9be8"), SNOW][i % 5] as Color).srgb_to_linear())
-		batch.set_instance_custom_data(i, Color(_rng.randf(), _rng.randf(), _rng.randf(), _rng.randf()))
-	_confetti = MultiMeshInstance3D.new()
-	_confetti.multimesh = batch
-	_confetti.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_confetti.custom_aabb = AABB(BiathlonCourse.START + Vector3(-10, 0, -10), Vector3(22, 10, 22))
-	_confetti.visible = false
-	add_child(_confetti)
-
-
-func _build_floods() -> void:
-	# One lamp follows the shooters' view downrange, one covers mats and finish.
-	for beam: Array in [[Vector3(14, 13, 6), Vector3(0, 0, -40), 34.0, 85.0, 9.0], [Vector3(-18.7, 12.5, 1.6), Vector3(5, 0, 8), 52.0, 48.0, 3.5]]:
-		var lamp := SpotLight3D.new()
-		lamp.light_color = Color("ffeed2")
-		lamp.spot_angle = beam[2]
-		lamp.spot_range = beam[3]
-		lamp.light_energy = beam[4]
-		lamp.spot_attenuation = .7
-		lamp.shadow_enabled = false
-		lamp.visible = false
-		add_child(lamp)
-		lamp.look_at_from_position(beam[0], beam[1])
-		_floods.append(lamp)
-
-
 func apply(preset: int, quality: int) -> void:
-	var night := preset == 3
-	for lamp in _floods:
-		lamp.visible = night and quality > 0
 	for batch in _batches:
 		batch.visible_instance_count = -1 if quality > 0 else batch.instance_count / 2
-	_confetti.multimesh.visible_instance_count = -1 if quality > 0 else _confetti.multimesh.instance_count / 2
-	# Floodlit stands glow a little on their own because real lights cost more
-	# than the crowd they would reach.
-	var fill: Vector3 = [Vector3.ZERO, Vector3(.05, .025, 0), Vector3.ZERO, Vector3(.22, .21, .2)][preset]
 	var venue := Builder.material()
-	venue.set_shader_parameter("windows", [.3, .85, .55, 1.0][preset])
-	venue.set_shader_parameter("lamps", [0.0, .12, .5, 1.6][preset])
-	venue.set_shader_parameter("fill", fill)
-	_crowd.set_shader_parameter("fill", fill)
+	# Lit rooms only show once the daylight outside is weaker.
+	venue.set_shader_parameter("windows", [0.0, .35, .12, 1.0][preset])
+	venue.set_shader_parameter("lamps", [0.0, 0.0, .25, 1.6][preset])
 	var tint: Vector3 = [Vector3.ONE, Vector3(1, .88, .76), Vector3(.9, .94, 1), Vector3(.62, .64, .7)][preset]
 	_cloth.set_shader_parameter("daylight", tint)
-	_paper.set_shader_parameter("daylight", tint)
 	_course.set_daylight(tint)
 
 
@@ -625,8 +627,6 @@ func react(event: String) -> void:
 	_sag = 0
 	if mood.x > 1:
 		_wave = .9
-	if event in ["finish", "record"]:
-		_paper_age = 0
 
 
 func tick(delta: float, listener: Vector3, wind: Vector3) -> void:
@@ -636,7 +636,6 @@ func tick(delta: float, listener: Vector3, wind: Vector3) -> void:
 	_shown = lerpf(_shown, _cheer, 1 - exp(-delta*(7 if _cheer > _shown else 2.5)))
 	_wave *= exp(-delta*.24)
 	_sag *= exp(-delta*.95)
-	# Teleports between the menu and the course must not look like a sprint.
 	var travelled := listener.distance_to(_runner)
 	_runner = listener
 	if delta > 0 and travelled < 1.5:
@@ -649,8 +648,3 @@ func tick(delta: float, listener: Vector3, wind: Vector3) -> void:
 	_cloth.set_shader_parameter("wind", wind)
 	_cloth.set_shader_parameter("flutter", _flutter)
 	_cloth.set_shader_parameter("cheer", _shown)
-	_paper_age += delta
-	_confetti.visible = _paper_age < 16
-	if _confetti.visible:
-		_paper.set_shader_parameter("age", _paper_age)
-		_paper.set_shader_parameter("wind", wind)

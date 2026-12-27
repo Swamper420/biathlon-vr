@@ -34,7 +34,7 @@ const PAUSE := {
 	"settings": Rect2(40,580,1040,110),
 	"quit": Rect2(40,830,1040,110),
 }
-const OPTION_ICONS := {"difficulty":"person","quality":"gear","aim_assist":"target","turning":"right",
+const OPTION_ICONS := {"difficulty":"person","quality":"gear","race_aids":"flag","aim_assist":"target","turning":"right",
 	"vignette":"target","master":"speaker","music":"speaker","crowd":"person"}
 const WEATHER := ["sun","dusk","snow","moon"]
 const LEVELS := ["difficulty","quality","master","music","crowd"]
@@ -42,8 +42,8 @@ const LEVELS := ["difficulty","quality","master","music","crowd"]
 const HELP_VR := [
 	["skis","Ski",["Double pole (both hands) on flats • alternate arms to climb","Sway side-to-side + pole to skate • flare hands wide to brake","Crouch with hands at chest to aero-tuck downhill • right stick turns"]],
 	["poles","At your mat",["Left stick walks to your numbered mat • left X sets down poles","Right grip behind right shoulder draws the rifle","Left grip pulls the empty magazine down and out"]],
-	["target","Shoot",["Left grip takes a spare mag from the stock and pushes it up","Gold bolt: grip, pull back, push forward • right trigger fires","Support fore-end with left hand to brace • flick right stick for sights"]],
-	["flag","Finish",["Left X picks up poles • ski past the arch (orange loop per miss)","Left trigger tackles/slaps • grip rival knobs or poles for mischief","Left Y or Menu opens the race menu • right A cycles foveation"]],
+	["target","Shoot",["Left grip takes a spare mag from the stock and pushes it up","Bolt: grip, pull back, push forward • right trigger fires","Support fore-end with left hand to brace • flick right stick for sights"]],
+	["flag","Finish",["Left X picks up poles • ski past the arch (one penalty loop per miss)","Left trigger tackles/slaps • grip rival knobs or poles for mischief","Left Y or Menu opens the race menu • right A cycles foveation"]],
 ]
 var kit: Kit
 var page := "main"

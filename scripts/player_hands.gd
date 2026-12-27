@@ -1,5 +1,6 @@
 extends Node3D
-## First person gloves. Follow tracked controllers in VR and hold the rifle on desktop.
+## First-person thin race gloves, leather palm and knit back. Follow tracked controllers in VR
+## and pose anatomically on the rifle, submachine gun, and ski poles.
 ## Both hands are one rigged mesh. In a hand's own frame the fingers point along
 ## -Z, the palm faces -Y and the thumb of the right hand is on -X.
 
@@ -10,8 +11,14 @@ const STRAP := 16
 const CUFF := 17
 const SLEEVE := 18
 const WRIST := Vector3(0, 0, .058)
-const INK := Color("141c2b")
-const SNOW := Color("eef6fb")
+const INK := Color("1b1c1f")
+const CHARCOAL := Color("232529")
+const ARMOR := Color("2c2e33")
+const SILICONE := Color("141517")
+const SNOW := Color("b9bcbe")
+const GOLD := Color("55585d")
+const MINT := Color("3b3e43")
+
 # Base joint, then the three phalanx lengths and the radius at the knuckle.
 const DIGITS := [
 	[Vector3(-.0305, .000, -.041), Vector3(.038, .025, .022), .0106],
@@ -34,6 +41,10 @@ const FORE_AT := Vector3(-.004, -.0500, -.300)
 const PULL_AT := Vector3(.034, -.014, .050) # From the knob.
 const MAGAZINE_AT := Vector3(-.008, -.052, .030) # From the magazine.
 
+# Palm positions against the SMG, in the SMG's frame.
+const SMG_GRIP_AT := Vector3(.028, -.032, .035)
+const SMG_FORE_AT := Vector3(-.004, -.045, -.220)
+
 ## Optional racer view of the local skier. Its poles place the desktop gloves on skis.
 var skier: Node3D
 var _rig: Skeleton3D
@@ -49,13 +60,17 @@ func build(color: Color) -> void:
 	var forge := Forge.new()
 	_palm_mesh(forge, color)
 	for digit in 5:
-		_digit(forge, digit, color)
-	# A wide loop from the pole's top, around the back of the wrist.
+		_digit(forge, digit)
+	# Wide ergonomic biathlon pole loop around the back of the wrist.
 	forge.bone = STRAP
-	forge.paint(SNOW, 0, .8)
-	forge.sweep(PackedVector3Array([Vector3(-.050, -.040, -.022), Vector3(-.049, -.002, .010), Vector3(-.026, .0245, .035), Vector3(.012, .0265, .041), Vector3(.040, .002, .036), Vector3(.020, -.026, .012)]),
-		.0085, .0013, Vector3(-.3, 0, 1), 6)
+	forge.paint(SNOW, 0.0, .76)
+	forge.sweep(PackedVector3Array([
+		Vector3(-.050, -.040, -.022), Vector3(-.049, -.002, .010), Vector3(-.026, .0255, .035),
+		Vector3(.012, .0275, .041), Vector3(.040, .002, .036), Vector3(.020, -.026, .012)]),
+		.0092, .0016, Vector3(-.3, 0, 1), 8, 3)
 	forge.mirror_x(HAND_BONES)
+	_left_sports_watch(forge)
+
 	var names := PackedStringArray()
 	for hand in 2:
 		for i in HAND_BONES:
@@ -76,44 +91,64 @@ func build(color: Color) -> void:
 
 func _palm_mesh(forge: Forge, color: Color) -> void:
 	forge.bone = 0
+	# Palm with its natural taper and knuckle arch.
 	var rings: Array[PackedVector3Array] = []
-	for row: Array in [[.052, .000, .0235, .0175, 2.6], [.036, .000, .0290, .0185, 2.8], [.012, .000, .0385, .0185, 3.0],
-			[-.016, .001, .0410, .0165, 3.0], [-.036, .002, .0400, .0140, 3.0], [-.047, .002, .0360, .0105, 2.8]]:
-		rings.append(Forge.section(Vector3(0, row[1], row[0]), Vector3.RIGHT * row[2], Vector3.UP * row[3], 16, row[4]))
-	forge.paint(INK, 0, .72)
+	for row: Array in [
+		[.053, .000, .0240, .0178, 2.5],
+		[.037, .000, .0298, .0190, 2.7],
+		[.014, -.001, .0392, .0192, 2.9],
+		[-.014, .001, .0418, .0170, 3.0],
+		[-.035, .002, .0408, .0146, 3.1],
+		[-.047, .002, .0365, .0108, 2.9]]:
+		rings.append(Forge.section(Vector3(0, row[1], row[0]), Vector3.RIGHT * row[2], Vector3.UP * row[3], 20, row[4]))
+	forge.paint(INK, 0.0, .74)
 	forge.loft(rings)
-	# Padded back in the team color with a pale chevron, knuckle guard and heel pad.
-	forge.paint(color, 0, .62)
-	forge.box(Transform3D(Basis(Vector3.RIGHT, .04), Vector3(0, .0165, .002)), Vector3(.058, .008, .050), .0035)
-	forge.paint(SNOW, 0, .6)
-	for side in [-1, 1]:
-		forge.box(Transform3D(Basis(Vector3.UP, side * .55), Vector3(side * .0115, .0207, .002)), Vector3(.026, .0016, .006), .0006)
-	forge.paint(Color("28364d"), 0, .5)
-	forge.box(Transform3D(Basis(Vector3.RIGHT, -.10), Vector3(-.001, .0145, -.035)), Vector3(.068, .009, .014), .0035)
-	forge.box(Transform3D(Basis.IDENTITY, Vector3(.016, -.0165, .018)), Vector3(.030, .007, .038), .003)
-	# Wrist strap and a gauntlet closed by the sleeve.
+
+	# Knit back of the hand with a padded strip over the knuckles.
+	forge.paint(CHARCOAL, 0.0, .84)
+	forge.smooth_box(Transform3D(Basis(Vector3.RIGHT, .05), Vector3(0, .0148, .004)), Vector3(.064, .0085, .058), .0042, 16, 2.8)
+	forge.paint(INK, 0.0, .74)
+	forge.smooth_box(Transform3D(Basis(Vector3.RIGHT, -.10), Vector3(-.001, .0132, -.034)), Vector3(.072, .0085, .017), .0042, 16, 2.8)
+
+	# Leather patches on the thumb saddle and the heel of the hand, where the pole wears.
+	forge.paint(SILICONE, 0.0, .72)
+	forge.smooth_box(Transform3D(Basis(Vector3.UP, -.22), Vector3(-.022, -.0155, .006)), Vector3(.026, .0075, .036), .0036, 12, 2.4)
+	forge.smooth_box(Transform3D(Basis(Vector3.UP, .12), Vector3(.017, -.0158, .018)), Vector3(.032, .0075, .040), .0036, 12, 2.4)
+
+	# Knit cuff.
 	forge.bone = CUFF
 	rings.clear()
-	for row: Array in [[-.016, .0230, .0165], [-.004, .0280, .0210], [.014, .0305, .0240], [.020, .0285, .0220]]:
-		rings.append(Forge.section(Vector3(0, 0, row[0]), Vector3.RIGHT * row[1], Vector3.UP * row[2], 14, 2.5))
-	forge.paint(INK, 0, .78)
+	for row: Array in [
+		[-.018, .0235, .0170],
+		[-.005, .0288, .0218],
+		[.014, .0315, .0248],
+		[.022, .0292, .0225]]:
+		rings.append(Forge.section(Vector3(0, 0, row[0]), Vector3.RIGHT * row[1], Vector3.UP * row[2], 18, 2.6))
+	forge.paint(INK, 0.0, .86)
 	forge.loft(rings)
-	forge.paint(Color("22e6b3"), 0, .6)
-	forge.box(Transform3D(Basis.IDENTITY, Vector3(.004, .0232, .004)), Vector3(.026, .005, .014), .0015)
+	# Hook-and-loop tab.
+	forge.paint(CHARCOAL, 0.0, .78)
+	forge.smooth_box(Transform3D(Basis.IDENTITY, Vector3(.004, .0232, .004)), Vector3(.040, .0040, .016), .0014, 12, 3.6)
+
 	rings.clear()
-	for row: Array in [[.016, .0285, .0225], [.026, .0345, .0280], [.052, .0365, .0300], [.058, .0368, .0303]]:
-		rings.append(Forge.section(Vector3(0, 0, row[0]), Vector3.RIGHT * row[1], Vector3.UP * row[2], 14, 2.3))
-	forge.paint(color, 0, .74)
-	forge.loft(rings, true, true, PackedColorArray([color, color, SNOW, SNOW]))
+	for row: Array in [
+		[.016, .0290, .0228],
+		[.027, .0352, .0286],
+		[.052, .0372, .0306],
+		[.059, .0374, .0308]]:
+		rings.append(Forge.section(Vector3(0, 0, row[0]), Vector3.RIGHT * row[1], Vector3.UP * row[2], 18, 2.4))
+	forge.paint(INK, 0.0, .86)
+	forge.loft(rings)
+
 	forge.bone = SLEEVE
 	rings.clear()
-	for row: Array in [[0, .0372, .0307], [.10, .0420, .0380], [.245, .0470, .0440]]:
-		rings.append(Forge.section(Vector3(0, 0, row[0]), Vector3.RIGHT * row[1], Vector3.UP * row[2], 14, 2.3))
-	forge.paint(Color("1c2c49"), 0, .8)
+	for row: Array in [[0, .0376, .0312], [.10, .0425, .0385], [.245, .0475, .0445]]:
+		rings.append(Forge.section(Vector3(0, 0, row[0]), Vector3.RIGHT * row[1], Vector3.UP * row[2], 16, 2.3))
+	forge.paint(color, 0.0, .84)
 	forge.loft(rings)
 
 
-func _digit(forge: Forge, digit: int, color: Color) -> void:
+func _digit(forge: Forge, digit: int) -> void:
 	var lengths: Vector3 = DIGITS[digit][1]
 	var radius: float = DIGITS[digit][2]
 	for joint in 3:
@@ -127,12 +162,42 @@ func _digit(forge: Forge, digit: int, color: Color) -> void:
 		var rings: Array[PackedVector3Array] = []
 		for i in rows.size():
 			var size: float = rows[i][1] * lerpf(wide, slim, i / 5.0)
-			rings.append(Forge.section(Vector3(0, 0, rows[i][0] * wide), Vector3.RIGHT * size, Vector3.UP * size * .96, 10, 2.5))
-		forge.paint(INK if joint < 2 else Color("1d2940"), 0, .72)
+			rings.append(Forge.section(Vector3(0, 0, rows[i][0] * wide), Vector3.RIGHT * size, Vector3.UP * size * .96, 14, 2.5))
+		forge.paint(INK if joint < 2 else CHARCOAL, 0.0, .74)
 		forge.loft(rings)
-		if joint == 0:
-			forge.paint(color if digit < 4 else Color("28364d"), 0, .6)
-			forge.box(Transform3D(Basis.IDENTITY, Vector3(0, wide * .82, -length * .55)), Vector3(wide * 1.35, wide * .55, length * .50), .002)
+		if tip:
+			# Leather fingertip.
+			forge.paint(SILICONE, 0.0, .72)
+			forge.smooth_box(Transform3D(Basis.IDENTITY, Vector3(0, -wide * .68, -length * .56)), Vector3(wide * 1.22, wide * .38, length * .62), .0022, 10, 2.4)
+		elif digit < 4:
+			# Knit gusset across the back of the finger.
+			forge.paint(CHARCOAL, 0.0, .84)
+			forge.smooth_box(Transform3D(Basis.IDENTITY, Vector3(0, wide * .60, -length * .50)), Vector3(wide * 1.30, wide * .66, length * .66), .0030, 10, 2.4)
+
+
+func _left_sports_watch(forge: Forge) -> void:
+	# A plain black polymer watch over the left cuff. ui_hud.gd draws its display.
+	forge.bone = HAND_BONES + CUFF
+	var up := Basis(Vector3.RIGHT, PI * .5)
+	forge.paint(SILICONE, 0.0, .66)
+	forge.ring(Transform3D(Basis.IDENTITY, Vector3(0, 0, .003)), .0285, .0322, .022, 22)
+	forge.paint(INK, 0.0, .48)
+	forge.cylinder(Transform3D(up, Vector3(0, .0235, .003)), .0105, .0250, .0240, 28, .0016)
+	forge.paint(GOLD, .85, .38)
+	forge.ring(Transform3D(up, Vector3(0, .0338, .003)), .0212, .0240, .0022, 32)
+	for at: float in [-.55, 0.0, .55]:
+		forge.cylinder(Transform3D(Basis(Vector3.UP, -PI * .5 + at), Vector3(.0235 * cos(at), .0290, .003 + .0235 * sin(at))), .0032, .0020, .0020, 8)
+
+
+## Where the display of the watch is: X towards the hand, Z out of the glass.
+func watch_face() -> Transform3D:
+	var cuff := _rig.global_transform * _rig.get_bone_global_pose(HAND_BONES + CUFF)
+	return cuff * Transform3D(Basis(Vector3.FORWARD, Vector3.LEFT, Vector3.UP), Vector3(0, .0345, .003))
+
+
+## The left glove is drawn somewhere, and its watch with it.
+func wears_watch() -> bool:
+	return _rig.visible and _task[0] != ""
 
 
 static func _bend(from: Array, to: Array, weight: float, index: float) -> PackedFloat32Array:
@@ -207,7 +272,7 @@ func _drop(hand: int) -> void:
 		_rig.set_bone_pose(_first(hand), Transform3D(Basis.from_scale(Vector3.ONE * .0001), Vector3.ZERO))
 
 
-# Fingers forward, palm against the grip, thumb up. Shared by rifle, poles and controllers.
+# Fingers forward, palm against the grip, thumb up. Shared by rifle, SMG, poles and controllers.
 static func _wrapped(hand: int, at: Vector3, tilt := 0.0) -> Transform3D:
 	var pose := Transform3D(Basis(Vector3.RIGHT, tilt) * Basis(Vector3.BACK, -PI * .5), at)
 	return pose if hand == 1 else _flip(pose)
@@ -231,8 +296,21 @@ func _hold_rifle(delta: float, rifle: BiathlonRifle, vr: bool) -> void:
 		_place(1, delta, "grip", gun * _wrapped(1, GRIP_AT, .22), shape, Vector3(0, .10, 0))
 
 
+func _hold_smg(delta: float, smg: Node3D) -> void:
+	var gun: Transform3D = smg.call("visual_transform") if smg.has_method("visual_transform") else smg.global_transform
+	var trig: float = float(smg.call("trigger_value")) if smg.has_method("trigger_value") else 0.0
+	var shape := _bend(PISTOL, PISTOL, 1, 1)
+	shape[1] += trig * .12
+	shape[2] += trig * .32
+	_place(1, delta, "smg_grip", gun * _wrapped(1, SMG_GRIP_AT, .18), shape, Vector3(0, .08, 0))
+
+
 func _fore_end() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -.42) * Basis(Vector3.BACK, PI) * Basis(Vector3.RIGHT, .10), FORE_AT)
+
+
+func _smg_fore_end() -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, -.38) * Basis(Vector3.BACK, PI) * Basis(Vector3.RIGHT, .16), SMG_FORE_AT)
 
 
 func _feed(delta: float, gun: Transform3D, rifle: BiathlonRifle) -> void:
@@ -253,14 +331,21 @@ func _tracked(hand: int, delta: float, controller: XRController3D, poles: bool) 
 		_bend(OPEN, FIST, grip, controller.get_float("trigger")))
 
 
-func tick(delta: float, camera: Camera3D, left: XRController3D, right: XRController3D, vr: bool, rifle: BiathlonRifle, poles_in_hand: bool) -> void:
+func tick(delta: float, camera: Camera3D, left: XRController3D, right: XRController3D, vr: bool, rifle: BiathlonRifle, poles_in_hand: bool, smg: Node3D = null) -> void:
 	# Skin close to the origin to keep millimetres on a course this size.
 	_rig.global_transform = Transform3D(Basis.IDENTITY, camera.global_position)
 	# VR-only short gauntlets so elbows never float disconnectedly.
 	_sleeve = .10
 	if vr and left and right:
 		var poles := poles_in_hand and rifle.visible
-		if rifle.visible and rifle.drawn:
+		if smg != null and bool(smg.get("held")):
+			_hold_smg(delta, smg)
+			var gun: Transform3D = smg.call("visual_transform") if smg.has_method("visual_transform") else smg.global_transform
+			if bool(smg.get("supported")):
+				_place(0, delta, "smg_fore", gun * _smg_fore_end(), _bend(CRADLE, CRADLE, 1, 1), Vector3(-.78, -.10, 0))
+			else:
+				_tracked(0, delta, left, false)
+		elif rifle.visible and rifle.drawn:
 			_hold_rifle(delta, rifle, true)
 			var gun := rifle.visual_transform()
 			match rifle.manipulating():

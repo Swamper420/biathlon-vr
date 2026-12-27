@@ -2,40 +2,50 @@ extends Node3D
 ## Sun, sky, fog, falling snow and wind-blown powder for each weather preset.
 ## A preset lists every value it depends on, so switching never leaves traces.
 
-## sun: direction toward the light. haze doubles as fog and horizon color.
+## sun: azimuth from the range and elevation in degrees. It has to match SUNS in
+## tools/bake_valley.py, which casts the shadows of the mountains.
+## sky: photograph, energy, saturation. haze: color away from and toward the sun, and per metre.
 ## flakes: [count, size, fall speed, color, crystal glint]
 const PRESETS: Array[Dictionary] = [
-	{ # Clear: high sun over the right shoulder of the shooters
-		"sun": Vector3(0.62, 0.60, 0.50), "sun_color": Color("fff3e0"), "sun_energy": 1.16, "shadow": 0.94,
-		"ambient": Color("7fadf8"), "ambient_energy": 0.44, "haze": Color("a3c8f0"), "haze_density": 0.0016, "mist": 0.12,
-		"zenith": Color("1b56ad"), "middle": Color("5ba4e6"), "haze_height": 0.30, "glow": Color("ffeccd"), "glow_strength": 0.42, "disk": 6.0,
-		"cloud_lit": Color("ffffff"), "cloud_shade": Color("a9c3e2"), "cover": 0.54, "softness": 0.24, "stars": 0.0, "aurora": 0.0,
-		"sparkle": 1.0, "baked_shadow": 0.78, "lamps": 0.0,
-		"flakes": [150, 0.0065, 0.10, Color(1, 1, 1, 0.95), 1.0], "powder": Color(0.80, 0.90, 1, 0.40),
+	{ # Clear: a cold high-pressure day in late February
+		"sun": Vector2(150, 29), "sun_color": Color(1, .955, .885), "sun_energy": 3.3, "shadow": 1.0,
+		"photo": preload("res://assets/sky/clear.webp"), "sky": Vector2(1.0, .92),
+		"disc": Color(1, .97, .9), "disc_energy": 60.0, "disc_size": .0047,
+		"ground": Color(.86, .87, .9), "ground_energy": 1.25,
+		"haze": Color(.62, .72, .88), "haze_sun": Color(1, .98, .95), "haze_density": 5.5e-5,
+		"exposure": .72, "white": 6.0, "glow": .05, "shadow_map": Vector3(1, 0, 0),
+		"sparkle": 1.0, "baked_shadow": 1.0, "lamps": 0.0,
+		"flakes": [90, .0035, .10, Color(1, 1, 1, .7), 1.0], "powder": Color(.95, .97, 1, .30),
 	},
-	{ # Golden hour: the sun stands in the western gap
-		"sun": Vector3(-0.955, 0.205, 0.215), "sun_color": Color("ffab66"), "sun_energy": 1.75, "shadow": 0.92,
-		"ambient": Color("7f97e8"), "ambient_energy": 0.50, "haze": Color("f4b49c"), "haze_density": 0.0024, "mist": 0.30,
-		"zenith": Color("2f5aa8"), "middle": Color("b7a3c4"), "haze_height": 0.34, "glow": Color("ffb05e"), "glow_strength": 0.95, "disk": 6.0,
-		"cloud_lit": Color("ffc39a"), "cloud_shade": Color("9276a8"), "cover": 0.50, "softness": 0.26, "stars": 0.0, "aurora": 0.0,
-		"sparkle": 1.3, "baked_shadow": 0.80, "lamps": 0.35,
-		"flakes": [150, 0.0065, 0.10, Color(1, 0.86, 0.66, 0.95), 1.0], "powder": Color(1, 0.84, 0.72, 0.46),
+	{ # Golden hour: the sun stands in the opening of the valley
+		"sun": Vector2(257, 8), "sun_color": Color(1, .60, .32), "sun_energy": 4.2, "shadow": 1.0,
+		"photo": preload("res://assets/sky/golden.webp"), "sky": Vector2(.95, .85),
+		"disc": Color(1, .72, .42), "disc_energy": 40.0, "disc_size": .005,
+		"ground": Color(.72, .66, .66), "ground_energy": .55,
+		"haze": Color(.52, .55, .64), "haze_sun": Color(1.0, .70, .42), "haze_density": 9e-5,
+		"exposure": .98, "white": 6.0, "glow": .06, "shadow_map": Vector3(0, 1, 0),
+		"sparkle": 1.0, "baked_shadow": 1.0, "lamps": .25,
+		"flakes": [70, .0035, .10, Color(1, .92, .84, .7), 1.0], "powder": Color(1, .86, .74, .28),
 	},
-	{ # Snowfall: flat light, the peaks come and go in the cloud
-		"sun": Vector3(0.35, 0.82, 0.45), "sun_color": Color("e6eefc"), "sun_energy": 0.52, "shadow": 0.45,
-		"ambient": Color("b3c6e2"), "ambient_energy": 0.62, "haze": Color("adbccf"), "haze_density": 0.0088, "mist": 0.5,
-		"zenith": Color("76889f"), "middle": Color("94a5bb"), "haze_height": 0.5, "glow": Color("ffffff"), "glow_strength": 0.07, "disk": 0.0,
-		"cloud_lit": Color("b0bdce"), "cloud_shade": Color("8192aa"), "cover": 0.32, "softness": 0.45, "stars": 0.0, "aurora": 0.0,
-		"sparkle": 0.0, "baked_shadow": 0.30, "lamps": 0.45,
-		"flakes": [2200, 0.05, 1.15, Color(1, 1, 1, 1), 0.0], "powder": Color(0.95, 0.97, 1, 0.55),
+	{ # Snowfall: flat light, the peaks are gone in the cloud
+		"sun": Vector2(150, 62), "sun_color": Color(.95, .97, 1), "sun_energy": .32, "shadow": .35,
+		"photo": preload("res://assets/sky/snow.webp"), "sky": Vector2(1.9, .55),
+		"disc": Color.BLACK, "disc_energy": 0.0, "disc_size": .005,
+		"ground": Color(.80, .81, .83), "ground_energy": .62,
+		"haze": Color(.61, .625, .65), "haze_sun": Color(.64, .65, .665), "haze_density": 3.6e-3,
+		"exposure": .98, "white": 6.0, "glow": .04, "shadow_map": Vector3.ZERO,
+		"sparkle": 0.0, "baked_shadow": .22, "lamps": .4,
+		"flakes": [2200, .011, 1.15, Color(1, 1, 1, .9), 0.0], "powder": Color(.95, .96, 1, .4),
 	},
-	{ # Night: a moon behind the range, aurora above it, lamps along the trail
-		"sun": Vector3(-0.60, 0.50, -0.62), "sun_color": Color("a9c6ff"), "sun_energy": 0.42, "shadow": 0.85,
-		"ambient": Color("3a5cab"), "ambient_energy": 0.42, "haze": Color("16294f"), "haze_density": 0.0030, "mist": 0.35,
-		"zenith": Color("040a1e"), "middle": Color("0c1c42"), "haze_height": 0.42, "glow": Color("bcd2ff"), "glow_strength": 0.20, "disk": 1.5,
-		"cloud_lit": Color("33466f"), "cloud_shade": Color("121d38"), "cover": 0.60, "softness": 0.25, "stars": 1.0, "aurora": 0.8,
-		"sparkle": 1.0, "baked_shadow": 0.65, "lamps": 1.0,
-		"flakes": [260, 0.0075, 0.22, Color(0.80, 0.90, 1, 0.8), 0.7], "powder": Color(0.42, 0.55, 0.85, 0.35),
+	{ # Night: a high winter moon and the lights of the arena
+		"sun": Vector2(316, 60), "sun_color": Color(.78, .86, 1), "sun_energy": .11, "shadow": 1.0,
+		"photo": preload("res://assets/sky/night.webp"), "sky": Vector2(.035, .75),
+		"disc": Color(1, .97, .92), "disc_energy": 3.0, "disc_size": .0052,
+		"ground": Color(.8, .86, 1), "ground_energy": .03,
+		"haze": Color(.012, .016, .026), "haze_sun": Color(.02, .025, .036), "haze_density": 5.5e-5,
+		"exposure": 1.7, "white": 6.0, "glow": .12, "shadow_map": Vector3(0, 0, 1),
+		"sparkle": .8, "baked_shadow": .9, "lamps": 2.4,
+		"flakes": [90, .004, .2, Color(.9, .95, 1, .7), .6], "powder": Color(.42, .48, .6, .25),
 	},
 ]
 const FLAKES := 2200
@@ -64,6 +74,9 @@ func setup(environment: Environment, sun: DirectionalLight3D) -> void:
 	_sun = sun
 	# Lock the sun to world space so turning XROrigin3D never rotates shadows or sky lighting.
 	_sun.top_level = true
+	_sun.shadow_bias = 0.025
+	_sun.shadow_normal_bias = 0.55
+	_configure_environment()
 	_sky = environment.sky.sky_material
 	for node in get_parent().get_children():
 		if node is BiathlonCourse:
@@ -77,10 +90,43 @@ func setup(environment: Environment, sun: DirectionalLight3D) -> void:
 	for i in range(FLAKES):
 		_flakes.multimesh.set_instance_custom_data(i, Color(_rng.randf(), _rng.randf(), _rng.randf(), _rng.randf()))
 	_powder_material.shader = preload("res://scripts/spindrift.gdshader")
-	_powder_material.set_shader_parameter("grain", _sky.get_shader_parameter("clouds"))
+	_powder_material.set_shader_parameter("grain", _course._scenery.noise(false))
 	_powder = _pool(GUSTS, _powder_material)
 	for i in range(GUSTS):
 		_powder.multimesh.set_instance_custom_data(i, Color(-10, 1, 0, 0))
+
+
+func _configure_environment() -> void:
+	if _environment == null:
+		return
+	# A camera response without tricks: no color grading and no bloom on bright snow.
+	_environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_environment.adjustment_enabled = false
+	# All skylight and reflections come from the photographed sky.
+	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_environment.ambient_light_sky_contribution = 1.0
+	_environment.ambient_light_energy = 1.0
+	_environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# Scatter in the eye around lamps, muzzle flashes and the sun. Nothing else is bright enough.
+	_environment.glow_enabled = true
+	_environment.glow_normalized = true
+	_environment.glow_strength = 0.9
+	_environment.glow_bloom = 0.0
+	_environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	_environment.glow_hdr_threshold = 3.0
+	_environment.glow_hdr_scale = 1.0
+	_environment.glow_hdr_luminance_cap = 12.0
+	_environment.fog_enabled = true
+	_environment.fog_aerial_perspective = 0.0
+	_environment.fog_sun_scatter = 0.0
+	_environment.fog_sky_affect = 0.0
+
+
+static func sun_toward(preset: int) -> Vector3:
+	var angles: Vector2 = PRESETS[preset].sun
+	var a := deg_to_rad(angles.x)
+	var e := deg_to_rad(angles.y)
+	return Vector3(sin(a) * cos(e), sin(e), -cos(a) * cos(e))
 
 
 func _pool(count: int, material: ShaderMaterial) -> MultiMeshInstance3D:
@@ -106,18 +152,20 @@ func _pool(count: int, material: ShaderMaterial) -> MultiMeshInstance3D:
 func apply(preset: int, quality: int) -> void:
 	var look := PRESETS[preset]
 	_quality = quality
-	var toward: Vector3 = look.sun.normalized()
+	var toward := sun_toward(preset)
 	_sun.top_level = true
 	_sun.global_transform = Transform3D(Basis.looking_at(-toward, Vector3.UP), Vector3.ZERO)
 	_sun.light_color = look.sun_color
 	_sun.light_energy = look.sun_energy
 	_sun.shadow_opacity = look.shadow
-	_sun.shadow_blur = 0.55 if quality > 0 else 0.25
+	_sun.shadow_bias = 0.025
+	_sun.shadow_normal_bias = 0.55
+	_sun.shadow_blur = 0.60 if quality > 0 else 0.25
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	_sun.directional_shadow_max_distance = 32.0 if quality > 0 else 18.0
+	_sun.directional_shadow_max_distance = 34.0 if quality > 0 else 18.0
 	RenderingServer.directional_shadow_atlas_set_size(2048 if quality > 0 else 1024, true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_LOW if quality > 0 else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
+		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if quality > 0 else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
 	)
 	var vp := get_viewport()
 	if vp:
@@ -128,15 +176,23 @@ func apply(preset: int, quality: int) -> void:
 				vp.vrs_mode = Viewport.VRS_XR
 				xr.set_foveation_level(2 if quality > 0 else 3)
 				xr.set_foveation_dynamic(true)
-	_environment.ambient_light_color = look.ambient
-	_environment.ambient_light_energy = look.ambient_energy
-	_environment.fog_light_color = look.haze
+	_environment.tonemap_exposure = look.exposure
+	_environment.tonemap_white = look.white
+	_environment.glow_enabled = quality > 0 or look.lamps > 0
+	_environment.glow_intensity = look.glow
+	_environment.fog_light_color = look.haze.linear_to_srgb()
 	_environment.fog_density = look.haze_density
-	for key: String in ["zenith", "middle", "haze", "haze_height", "glow", "glow_strength", "disk", "cloud_lit", "cloud_shade", "cover", "softness", "stars", "aurora"]:
+	_sky.set_shader_parameter("photo", look.photo)
+	_sky.set_shader_parameter("energy", look.sky.x)
+	_sky.set_shader_parameter("saturation", look.sky.y)
+	_sky.set_shader_parameter("haze", Vector4(look.haze.r, look.haze.g, look.haze.b, 1))
+	_sky.set_shader_parameter("murk", clampf(look.haze_density * 300, 0, 1) if look.haze_density > 1e-3 else 0.0)
+	for key: String in ["disc", "disc_energy", "disc_size", "ground", "ground_energy"]:
 		_sky.set_shader_parameter(key, look[key])
-	_sky.set_shader_parameter("aurora_steps", 9 if quality > 0 else 4)
+	for pair: Array in [["haze_color", look.haze], ["haze_sunward", look.haze_sun], ["haze_density", look.haze_density], ["sun_toward", toward]]:
+		RenderingServer.global_shader_parameter_set(pair[0], pair[1])
 	var shared := {"sun_direction": toward}
-	for key: String in ["haze", "haze_density", "mist", "glow", "sparkle", "baked_shadow", "lamps"]:
+	for key: String in ["sparkle", "baked_shadow", "lamps", "shadow_map"]:
 		shared[key] = look[key]
 	if _course:
 		_course._scenery.look(shared, toward, quality)
@@ -166,6 +222,7 @@ func tick(delta: float, camera: Camera3D, wind: Vector3, _speed: float) -> void:
 		_powder_material.set_shader_parameter("gust", wind * 0.8 + Vector3(0.5, 0.06, 0.2))
 	if _course:
 		_course._scenery.breeze(0.25 + wind.length() * 0.16)
+		_course._scenery.follow(camera.global_position)
 	if _clock > _next_gust and _quality > 0 and _course:
 		_lift_powder(camera.global_position, wind.length())
 

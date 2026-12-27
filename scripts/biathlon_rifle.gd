@@ -15,7 +15,7 @@ const REAR := Vector3(0, 0.094, 0.05)
 # Rear is higher than the front to zero the bore at the 50 m target bank.
 const FRONT := Vector3(0, 0.0908, -0.64)
 ## How close the left hand must be to a magazine to take it.
-const MAG_REACH := 0.16
+const MAG_REACH := 0.17
 ## The empty magazine leaves the well after this much travel.
 const MAG_PULL := 0.042
 const CLICK := 0.0004 # radians, 2 cm at the targets
@@ -98,6 +98,8 @@ var _vr := false
 var _raised := false
 var _draw := 0.0
 var _stow := 0.0
+var _sling_t := 0.0
+var _sling_from := Transform3D.IDENTITY
 var _flaps := 0.0
 var _aim_pose := Transform3D.IDENTITY
 var _carry := Transform3D.IDENTITY
@@ -163,6 +165,7 @@ func reset_stage(reset_sights := false) -> void:
 	_trigger = 0
 	_trigger_step = 0
 	_draw = 0
+	_sling_t = 0.0
 	_insert = 0
 	_remove = 0
 	_carry = Transform3D.IDENTITY
@@ -356,6 +359,7 @@ func try_fire() -> bool:
 		_bolt_tween.kill()
 		_bolt = BOLT
 	_draw = 0
+	_sling_t = 0.0
 	_insert = 0
 	_carry = Transform3D.IDENTITY
 	action = Action.SPENT
@@ -547,7 +551,7 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 		global_transform = body * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0.14, -0.39, 0.24))
 		if enabled and vr and _grip(right):
 			var hand := body.affine_inverse() * right.global_position
-			if hand.z > -0.06 and hand.distance_to(Vector3(0.19, -0.12, 0.14)) < 0.35:
+			if hand.z > -0.06 and hand.distance_to(Vector3(0.19, -0.12, 0.14)) < 0.38:
 				drawn = true
 				handled.emit("draw")
 		if not drawn:
@@ -556,10 +560,40 @@ func update_pose(camera: Camera3D, left: XRController3D, right: XRController3D, 
 	if not _raised:
 		_raised = true
 		_visual_root.show()
+		_visual_root.transform = Transform3D.IDENTITY
 		_stow = 0
+		_sling_t = 0.0
 		_draw = 0.0 if vr else 1.0
 
 	if vr:
+		if not _holding_grip(right):
+			_sling_from = _visual_root.global_transform
+			_sling_t = 0.22
+			drawn = false
+			_raised = false
+			supported = false
+			_moving_bolt = false
+			_stick_held = false
+			_aim_valid = false
+			_trigger = 0.0
+			_trigger_step = 0
+			_bolt = BOLT + Vector3.BACK * (BOLT_TRAVEL if action == Action.OPEN else 0.0)
+			if _carrying_empty:
+				_drop_empty()
+			elif _carrying_mag:
+				_carrying_mag = false
+				_magazine_shown = seated
+				_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
+			elif _pulling_mag:
+				_pulling_mag = false
+				_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
+			_left_grip = false
+			if right and right.get_is_active():
+				right.trigger_haptic_pulse("haptic", 95.0, 0.18, 0.03, 0)
+			handled.emit("stow")
+			global_transform = body * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0.14, -0.39, 0.24))
+			_lower(camera)
+			return
 		global_transform = right.global_transform
 		if not enabled:
 			supported = false
@@ -658,6 +692,12 @@ func _lower(camera: Camera3D) -> void:
 		_visual_root.global_transform = camera.global_transform * _aim_pose * _low(LOW_READY, LOW_TURN, t * t)
 		if _stow == 0:
 			_visual_root.transform = Transform3D.IDENTITY
+	elif _sling_t > 0.0:
+		_sling_t = maxf(0.0, _sling_t - _dt)
+		var t := smoothstep(0.0, 1.0, 1.0 - _sling_t / 0.22)
+		_visual_root.global_transform = _sling_from.interpolate_with(global_transform, t)
+		if _sling_t == 0.0:
+			_visual_root.transform = Transform3D.IDENTITY
 	# Only a headset can look back at its own shoulder.
 	_visual_root.visible = _vr or _stow > 0
 	_sync()
@@ -695,12 +735,28 @@ func in_hands() -> bool:
 
 
 func _grip(controller: XRController3D) -> bool:
-	return controller.get_float("grip") > 0.55 or controller.is_button_pressed("grip_click")
+	return controller != null and (controller.get_float("grip") > 0.55 or controller.is_button_pressed("grip_click"))
 
 
-func _handle_left(hand: Vector3, grip: bool, body := Transform3D.IDENTITY) -> void:
+func _holding_grip(controller: XRController3D) -> bool:
+	return controller != null and (controller.get_float("grip") > 0.35 or controller.is_button_pressed("grip_click"))
+
+
+func _near_mechanism(local: Vector3) -> bool:
+	if action == Action.EMPTY:
+		if local.distance_to(MAG_WELL) < 0.15:
+			return true
+		for i in spares:
+			if local.distance_to(Model.spare(i).origin) < 0.15:
+				return true
+	elif action != Action.CHAMBERED and local.distance_to(_bolt) < 0.15:
+		return true
+	return false
+
+
+func _handle_left(hand: Vector3, grip: bool, _body := Transform3D.IDENTITY) -> void:
 	var local := to_local(hand)
-	var reach := 0.25 if supported else 0.20
+	var was_supported := supported
 	var closed := grip and not _left_grip
 	_left_grip = grip
 	supported = false
@@ -716,13 +772,16 @@ func _handle_left(hand: Vector3, grip: bool, body := Transform3D.IDENTITY) -> vo
 		elif _pulling_mag:
 			_magazine = Transform3D(Basis.IDENTITY, MAG_WELL)
 		_pulling_mag = false
-	elif action == Action.EMPTY:
+		return
+	if action == Action.EMPTY:
 		if closed:
 			_take_magazine(local)
-		_move_magazine(local)
-		if _carrying_mag or _pulling_mag or _carrying_empty:
-			return
-	elif ammo_in_mag > 0 and action != Action.CHAMBERED:
+			if _carrying_mag or _carrying_empty:
+				_magazine = Transform3D(Basis.IDENTITY, local)
+		else:
+			_move_magazine(local)
+		return
+	if ammo_in_mag > 0 and action != Action.CHAMBERED:
 		if not _moving_bolt and local.distance_to(_bolt) < 0.165:
 			_moving_bolt = true
 			_bolt_start = local.z - (_bolt.z - BOLT.z)
@@ -737,25 +796,31 @@ func _handle_left(hand: Vector3, grip: bool, body := Transform3D.IDENTITY) -> vo
 				_moving_bolt = false
 			return
 
-	# A second hand beneath the fore-end steadies pitch and yaw along the exact two-hand sight line.
-	if local.z < -0.16 and local.distance_to(Vector3(0, -0.025, -0.31)) < reach:
+	if _carrying_mag or _pulling_mag or _carrying_empty or _moving_bolt:
+		return
+	if _near_mechanism(local):
+		return
+	# Deliberate left-hand grip on the fore-end steadies pitch and yaw along the two-hand sight line.
+	var reach := 0.17 if was_supported else 0.12
+	if local.z < -0.22 and local.distance_to(Vector3(0, -0.025, -0.34)) < reach:
 		var forward := hand - global_position + global_basis.y * 0.025
 		if absf(forward.normalized().dot(Vector3.UP)) < 0.98:
 			supported = true
 			global_basis = Basis.looking_at(forward)
 
 
-## Whichever magazine the closing hand is nearest to: the old one in the well,
-## or the next full one in the right side of the fore-end.
+## Whichever magazine the closing hand is nearest to: prioritize the old one in the well,
+## otherwise pick the nearest available spare magazine in the stock rack.
 func _take_magazine(local: Vector3) -> void:
 	var well := local.distance_to(MAG_WELL + Vector3.DOWN * 0.03) if seated else INF
-	var rack := local.distance_to(Model.spare(spares - 1).origin) if spares > 0 else INF
-	if minf(well, rack) > MAG_REACH:
-		return
-	if well < rack:
+	if seated and well <= MAG_REACH:
 		_pulling_mag = true
 		_pull_start = local.y
-	elif not seated:
+		return
+	var rack := INF
+	for i in spares:
+		rack = minf(rack, local.distance_to(Model.spare(i).origin))
+	if rack <= MAG_REACH and not seated:
 		_carrying_mag = true
 		_magazine_shown = true
 
@@ -774,16 +839,16 @@ func _move_magazine(local: Vector3) -> void:
 	elif _carrying_mag:
 		_magazine = Transform3D(Basis.IDENTITY, local)
 		var off := local - MAG_WELL
-		if Vector2(off.x, off.z).length() < 0.095 and off.y > -0.18 and off.y < 0.07:
+		if Vector2(off.x, off.z).length() < 0.11 and off.y > -0.20 and off.y < 0.08:
 			# Lined up below the well. Push it home.
 			_magazine.origin = Vector3(MAG_WELL.x, minf(local.y, MAG_WELL.y), MAG_WELL.z)
-			if off.y > -0.032:
+			if off.y > -0.038:
 				_load()
 
 
 func hint(_vr := true) -> String:
 	if not drawn:
-		return "Right grip behind shoulder to draw rifle"
+		return "Hold right grip behind shoulder to draw rifle"
 	var warning := "Dry • " if _dry > 0 else ""
 	if action == Action.EMPTY:
 		if _carrying_mag:
@@ -801,9 +866,9 @@ func hint(_vr := true) -> String:
 		if supported:
 			prompt += " • braced"
 		else:
-			prompt += " • support fore-end"
+			prompt += " • left grip fore-end to brace"
 	elif action == Action.OPEN:
-		prompt = "Push gold bolt forward to chamber"
+		prompt = "Push bolt forward to chamber"
 	else:
-		prompt = "Left grip on gold bolt • pull back"
+		prompt = "Left grip on bolt • pull back"
 	return warning + "%s   W %+d  E %+d" % [prompt, windage, elevation]

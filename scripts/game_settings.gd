@@ -9,6 +9,8 @@ const OPTIONS := {
 	"difficulty": ["Rivals", ["Easy", "Normal", "Hard"], 1],
 	"conditions": ["Conditions", ["Clear", "Golden hour", "Snowfall", "Night"], 0],
 	"quality": ["Graphics", ["Performance", "High"], 1],
+	# Off is the real thing: no floating text, only what an athlete could see, hear and feel.
+	"race_aids": ["Race aids", ["Off", "On"], 0],
 	"aim_assist": ["Aim assist", ["Off", "On"], 0],
 	"turning": ["Turning", ["Snap", "Smooth"], 0],
 	"vignette": ["Comfort vignette", ["Off", "On"], 0],

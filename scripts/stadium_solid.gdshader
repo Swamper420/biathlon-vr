@@ -1,22 +1,36 @@
 shader_type spatial;
-render_mode specular_disabled;
-// Vertex-colored Nordic venue. UV holds emission weights for signs and floodlights.
+// The venue. UV holds emission weights for signs and floodlights, UV2.x picks the scanned material.
+#include "res://scripts/haze.gdshaderinc"
+#include "res://scripts/surfaces.gdshaderinc"
+#include "res://scripts/lamplight.gdshaderinc"
+
 uniform float windows = .3;
 uniform float lamps = 0.;
-uniform vec3 fill = vec3(0.);
+varying vec3 world;
+varying vec3 world_normal;
+varying flat float layer;
+varying flat float swept;
 
-void fragment() {
-	float ndv = max(dot(NORMAL, VIEW), 0.0);
-	float rim = pow(1.0 - ndv, 3.5);
-	ALBEDO = COLOR.rgb;
-	ROUGHNESS = 0.85;
-	// Subtle sky-tinted rim sheen gives beveled timber, steel & painted fascia crisp depth.
-	EMISSION = COLOR.rgb * (UV.x * windows + UV.y * lamps + fill) + vec3(0.05, 0.07, 0.10) * rim;
+void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.)).xyz);
+	layer = UV2.x;
+	swept = UV2.y;
 }
 
-void light() {
-	float facing = dot(NORMAL, LIGHT);
-	float wrapped = max(0.0, (facing + 0.16) / 1.16);
-	vec3 bounce = vec3(0.70, 0.82, 0.96) * (1.0 - wrapped) * 0.07;
-	DIFFUSE_LIGHT += (vec3(wrapped) + bounce) * ATTENUATION * LIGHT_COLOR / PI;
+void fragment() {
+	vec3 n = normalize(world_normal);
+	float far = length(VERTEX);
+	Surface s = surface(world, n, COLOR.rgb, layer, 1. - smoothstep(25., 80., far));
+	if (swept < .5) {
+		settle(s, world, n, layer);
+	}
+	ALBEDO = s.albedo;
+	ROUGHNESS = s.rough;
+	METALLIC = s.metal;
+	AO = s.ao;
+	NORMAL = normalize((VIEW_MATRIX * vec4(s.normal, 0.)).xyz);
+	EMISSION = COLOR.rgb * (UV.x * windows + UV.y * lamps * 3.)
+		+ s.albedo * s.ao * lamplight(world, n) * (1. - .8 * smoothstep(4., 14., world.y));
+	FOG = aerial(normalize(CAMERA_POSITION_WORLD - world), far);
 }

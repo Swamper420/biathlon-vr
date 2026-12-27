@@ -17,21 +17,16 @@ const RUN_IN := 5.0
 const BLUE := Color("1067b2")
 const ORANGE := Color("ef641f")
 const NAVY := Color("123452")
-const MINT := Color("22e6b3")
 const FLAG_ROWS: Array[float] = [-16.0, -32.0, -45.0]
-const LAMP_OFF := Color("23384c")
-const LAMP_HIT := Color("38ff8e")
 const Builder := preload("res://scripts/stadium_builder.gd")
 
 var targets: Array[BiathlonTarget] = []
 var _banks: Array[Array] = []
-var _highlight: MeshInstance3D
+var _marker: MeshInstance3D
 ## Upright parts near the player cast shadows. Paint, lettering and everything
 ## downrange would only fill the shadow map.
 var _upright := Builder.new()
 var _painted := Builder.new()
-var _lamps: MultiMesh
-var _lamp_heat := PackedFloat32Array()
 var _cloth: ShaderMaterial
 var _time := 0.0
 var _scenery := preload("res://scripts/alpine_scenery.gd").new()
@@ -93,8 +88,8 @@ func on_mat(pos: Vector3, lane: int) -> bool:
 
 
 func select_lane(lane: int) -> void:
-	_highlight.visible = lane >= 0
-	_highlight.position = lane_position(maxi(0, lane))
+	_marker.visible = lane >= 0
+	_marker.position = lane_position(maxi(0, lane))
 	targets.assign(_banks[maxi(0, lane)])
 
 
@@ -114,20 +109,6 @@ func update_wind(delta: float, wind: Vector3) -> void:
 	_time += delta*(3 + wind.length()*1.4)
 	_cloth.set_shader_parameter("wind",wind)
 	_cloth.set_shader_parameter("flutter",_time)
-	for lane in LANE_COUNT:
-		if _lamp_heat[lane] > 0:
-			_lamp_heat[lane] = maxf(0,_lamp_heat[lane] - delta*.8)
-			_paint_lamp(lane)
-
-
-func _on_target_hit(_index: int, lane: int) -> void:
-	_lamp_heat[lane] = 1
-	_paint_lamp(lane)
-
-
-func _paint_lamp(lane: int) -> void:
-	var lit := smoothstep(0,.55,_lamp_heat[lane])
-	_lamps.set_instance_color(lane,LAMP_OFF.lerp(LAMP_HIT,lit).srgb_to_linear())
 
 
 func reset_targets(stance_standing: bool) -> void:
@@ -169,18 +150,14 @@ func _build_ground_and_track() -> void:
 	# Hills are scenery. Racers and bullets only ever meet the flat stadium
 	# floor, so the collision stays a plane.
 	_scenery.build_land(self)
-	for penalty: bool in [false, true]:
-		var color := ORANGE if penalty else BLUE
-		var length := PENALTY_DISTANCE if penalty else LAP_DISTANCE
-		for i in range(1, 5):
-			var progress := length * i / 5.0
-			var pos := track_position(progress, 5.85 if penalty else -5.85, penalty)
-			var yaw := Vector3.BACK.signed_angle_to(-track_direction(progress, penalty), Vector3.UP)
-			_scenery.box(Vector3(0.10, 1.45, 0.1), pos + Vector3.UP * 0.725, NAVY)
-			_scenery.box(Vector3(1.7, 0.68, 0.10), pos + Vector3.UP * 1.42, color, Basis(Vector3.UP, yaw))
-			var face := pos + Vector3.UP * 1.42 - track_direction(progress, penalty) * 0.06
-			_label("%d m" % progress, face, 0.42).rotation.y = yaw
-
+	for i in range(1, 5):
+		var progress := LAP_DISTANCE * i / 5.0
+		var pos := track_position(progress, -5.85)
+		var yaw := Vector3.BACK.signed_angle_to(-track_direction(progress), Vector3.UP)
+		_scenery.box(Vector3(0.07, 1.30, 0.07), pos + Vector3.UP * 0.65, NAVY)
+		_scenery.box(Vector3(0.95, 0.40, 0.03), pos + Vector3.UP * 1.30, BLUE, Basis(Vector3.UP, yaw))
+		var face := pos + Vector3.UP * 1.30 - track_direction(progress) * 0.02
+		_label("%d m" % progress, face, 0.26).rotation.y = yaw
 
 func _build_range() -> void:
 	_build_firing_line()
@@ -193,29 +170,23 @@ func _build_range() -> void:
 			var target := BiathlonTarget.new()
 			target.target_index = i
 			target.position = board + Vector3.RIGHT * (i - 2) * TARGET_SPACING
-			target.hit_registered.connect(_on_target_hit.bind(lane))
 			add_child(target)
 			bank.append(target)
 		_banks.append(bank)
-	_build_lamps()
-	_build_highlight()
+	_build_marker()
 	_build_wind_flags()
 
 
 func _build_firing_line() -> void:
 	var width := LANE_COUNT * LANE_SPACING
-	_painted.box(Vector3(width + 1.4, 0.012, 3.3), Vector3(0, 0.004, 0), Color("b9cde0"))
-	# Dyed snow: red forbids stepping downrange, blue closes the coaches' zone.
-	_painted.box(Vector3(width + 1.4, 0.012, 0.09), Vector3(0, 0.009, -1.62), Color("d8322f"))
-	_painted.box(Vector3(width + 1.4, 0.012, 0.09), Vector3(0, 0.009, 1.62), BLUE)
+	# Nobody steps over the sprayed line while the range is open.
+	_painted.box(Vector3(width + 1.4, 0.012, 0.06), Vector3(0, 0.006, -1.62), Color("a8322c"))
 	for lane in range(LANE_COUNT):
 		var mat := lane_position(lane)
 		var number := "%02d" % (lane + 1)
-		_painted.box(Vector3(3.1, 0.03, 2.5), mat + Vector3.UP * 0.015, BLUE)
-		_painted.box(Vector3(2.8, 0.04, 2.2), mat + Vector3.UP * 0.04, NAVY)
-		for x in [-1.0, 1.0]:
-			_painted.box(Vector3(0.07, 0.01, 1.9), mat + Vector3(x, 0.061, 0), Color("2d587f"))
-		_painted.text(number, mat + Vector3(0, 0.07, 0.45), 0.76, Color.WHITE, Basis(Vector3.RIGHT, -PI / 2))
+		# Coarse rubber mats, two to a lane, laid straight on the snow.
+		for x in [-.72, .72]:
+			_painted.box(Vector3(1.40, 0.035, 2.2), mat + Vector3(x, 0.018, 0), Color("26282b"))
 		# A raised sign stays legible when another racer is standing on the mat.
 		var sign := mat + Vector3(2.36, 0.83, -0.75)
 		_upright.box(Vector3(0.09, 0.83, 0.09), sign - Vector3.UP * 0.415, NAVY)
@@ -226,16 +197,13 @@ func _build_firing_line() -> void:
 	for i in range(LANE_COUNT + 1):
 		var x := i * LANE_SPACING - width * 0.5
 		var hue := ORANGE if i in [0, LANE_COUNT] else BLUE
-		# Dashes and short stakes separate the lanes all the way downrange.
-		for step in 14:
-			_painted.box(Vector3(0.09, 0.012, 1.7), Vector3(x, 0.006, -3.2 - step * 3.2), hue.lerp(Color("a6c9e6"), 0.45))
+		# Short stakes separate the lanes all the way downrange.
 		for z in [-7, -23, -39]:
 			_upright.box(Vector3(0.07, 0.62, 0.07), Vector3(x, 0.31, z), hue)
 			_painted.box(Vector3(0.08, 0.1, 0.08), Vector3(x, 0.55, z), Color.WHITE)
 		for z in FLAG_ROWS:
 			_upright.box(Vector3(0.05, 2.75, 0.05), Vector3(x, 1.37, z), NAVY)
 			_upright.box(Vector3(0.09, 0.09, 0.09), Vector3(x, 2.79, z), ORANGE)
-			_painted.box(Vector3(0.5, 0.07, 0.5), Vector3(x, 0.03, z), Color("f5fcff"))
 		if absi(i * 2 - LANE_COUNT) in [2, 4]:
 			_spotting_scope(_upright, Vector3(x, 0, 2.05), 0.13 * sin(i * 2.6))
 
@@ -307,38 +275,19 @@ func _build_windbreaks(kit: Builder) -> void:
 			kit.beam(Vector3(x + side * 0.1, h * 0.8, z + 2.5), Vector3(x + side * 1.3, 0, z + 2.5), 0.12, NAVY)
 
 
-func _build_lamps() -> void:
-	_lamp_heat.resize(LANE_COUNT)
-	var bar := BoxMesh.new()
-	bar.size = Vector3(1.0, 0.13, 0.1)
-	var paint := StandardMaterial3D.new()
-	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	paint.vertex_color_use_as_albedo = true
-	paint.disable_fog = true
-	bar.material = paint
-	_lamps = _instances(bar, LANE_COUNT, false)
-	for lane in LANE_COUNT:
-		_lamps.set_instance_transform(lane, Transform3D(Basis.IDENTITY, lane_position(lane) + Vector3(0, 2.0, -RANGE_DISTANCE + 0.02)))
-		_paint_lamp(lane)
-
-
-## One mint outline follows the local lane: mat, raised sign and target bank.
-func _build_highlight() -> void:
+## A pennant on a cane is planted at the shooter's own mat, where a coach would put it.
+func _build_marker() -> void:
 	var kit := Builder.new()
-	_outline(kit, Vector2(3.32, 2.72), 0.11, Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3.UP * 0.03))
-	_outline(kit, Vector2(1.09, 0.82), 0.075, Transform3D(Basis.IDENTITY, Vector3(2.36, 0.83, -0.72)))
-	_outline(kit, Vector2(1.99, 1.4), 0.12, Transform3D(Basis.IDENTITY, Vector3(0, 2.68, -RANGE_DISTANCE + 0.04)))
-	kit.box(Vector3(4.62, 0.07, 0.05), Vector3(0, 0.83, -RANGE_DISTANCE + 0.1), MINT)
-	var paint := StandardMaterial3D.new()
-	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	paint.vertex_color_use_as_albedo = true
-	_highlight = kit.commit(self, false, paint)
-
-
-func _outline(kit: Builder, size: Vector2, line: float, frame: Transform3D) -> void:
+	var foot := Vector3(-1.62, 0, -1.3)
+	kit.cylinder(foot, foot + Vector3.UP * 1.45, .011, .008, Color("243446"), 6)
+	var hoist := foot + Vector3.UP * 1.42
 	for side in [-1, 1]:
-		kit.box(Vector3(size.x, line, 0.02), frame * Vector3(0, side * (size.y - line) * 0.5, 0), MINT, frame.basis)
-		kit.box(Vector3(line, size.y, 0.02), frame * Vector3(side * (size.x - line) * 0.5, 0, 0), MINT, frame.basis)
+		var at: Vector3 = Vector3.BACK * .004 * side
+		var points: Array[Vector3] = [hoist + at, hoist + Vector3(0, -.24, 0) + at, hoist + Vector3(.40, -.13, .03) + at]
+		if side < 0:
+			points.reverse()
+		kit.tri(points[0], points[1], points[2], Color("b5281e"))
+	_marker = kit.commit(self, false)
 
 
 func _instances(mesh: Mesh, count: int, custom: bool) -> MultiMesh:
@@ -384,8 +333,8 @@ func _build_wind_flags() -> void:
 		var column := i / FLAG_ROWS.size()
 		var pole := Vector3((column - LANE_COUNT * 0.5) * LANE_SPACING, 2.62, FLAG_ROWS[row])
 		flags.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(1.0, 0.34, 1)), pole))
-		flags.set_instance_color(i, Color("ff5a1c").srgb_to_linear())
-		var tip := Color("ffe14d").srgb_to_linear()
+		flags.set_instance_color(i, Color("b5451c").srgb_to_linear())
+		var tip := Color("c9a23a").srgb_to_linear()
 		flags.set_instance_custom_data(i, Color(tip.r, tip.g, tip.b, fmod(i * 0.37, 0.95)))
 	# Ribbons can blow to either side of the poles the bounds are made from.
 	flags.custom_aabb = AABB(Vector3(-19, 1, FLAG_ROWS[-1] - 1), Vector3(38, 3, FLAG_ROWS[0] - FLAG_ROWS[-1] + 2))
@@ -413,17 +362,12 @@ func _build_arch() -> void:
 		var turn := Basis(Vector3.UP, face * PI / 2)
 		var front := START + Vector3(face * 0.16, 4.44, 0)
 		_painted.glow = Vector2(1, 0)
-		_painted.text("LAP  ↑    |    PENALTY LOOP  →" if face < 0 else "BIATHLON    /    STADIUM", front, 0.62, Color.WHITE, turn)
+		_painted.text("LAP  ↑      PENALTY LOOP  →" if face < 0 else "START   FINISH", front, 0.62, Color.WHITE, turn)
 		_painted.glow = Vector2(0.4, 0)
 		for side in [-1, 1]:
 			_painted.sign_board("ISKAVLE" if side * face > 0 else "TUNDREL", Vector2(2.7, 0.62), START + Vector3(face * 0.2, 6.02, side * 3.5), Color("f5fcff"), NAVY, turn)
 		_painted.glow = Vector2.ZERO
-	# Checkered dye with a red timing line, pressed into the groomed snow.
-	for row in 20:
-		for column in 3:
-			_painted.box(Vector3(0.25, 0.01, 0.5), START + Vector3((column - 1) * 0.25, 0.034, row * 0.5 - 4.75),
-				NAVY if (row + column) % 2 else Color("f5fcff"))
-	for side in [-1, 1]:
-		_painted.box(Vector3(0.07, 0.01, 10), START + Vector3(side * 0.42, 0.034, 0), Color("d8322f"))
+	# The finish is one line sprayed into the groomed snow.
+	_painted.box(Vector3(0.10, 0.012, 10), START + Vector3.UP * 0.03, Color("a8322c"))
 	_upright.commit(self, true)
 	_painted.commit(self, false)

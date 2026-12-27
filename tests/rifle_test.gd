@@ -141,10 +141,10 @@ func _run() -> void:
 	left.position = right.position + Rifle.BOLT
 	rifle.update_pose(camera, left, right, true, true, 70)
 	left.position = right.position + Vector3(0, -0.025, -0.31)
-	left_input.set_input("grip", 0.0)
+	left_input.set_input("grip", 1.0)
 	rifle.set_motion(0.01, 0, 0, false)
 	rifle.update_pose(camera, left, right, true, true, 70)
-	_check(rifle.supported, "Fore-end rests in left hand")
+	_check(rifle.supported, "Fore-end braces with deliberate left grip")
 	left.position.x += 0.01
 	rifle.update_pose(camera, left, right, true, true, 70)
 	_check(absf(rifle.global_basis.z.x) < 0.02, "Supported aim filters small hand movements")

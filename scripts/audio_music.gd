@@ -16,6 +16,8 @@ const FINALE := 8.0
 
 var bank: Bank
 var state := MENU
+## Nobody plays a score over a real race. With race aids off it is for the menu and the finish.
+var scored := true
 ## Share of top speed. The rhythm section answers to effort, not to the clock.
 var drive := 0.0
 var _players := {}
@@ -73,7 +75,7 @@ func _process(delta: float) -> void:
 ## same first frame, and silent ones keep running so they never lose the beat.
 func _gather() -> void:
 	var absent := []
-	for stem: String in MIXES[state]:
+	for stem: String in _mix():
 		if _wanted(stem) and not _players[stem].playing:
 			if bank.find(stem).is_empty():
 				return
@@ -89,10 +91,14 @@ func _gather() -> void:
 	AudioServer.unlock()
 
 
+func _mix() -> Dictionary:
+	return MIXES[state] if scored or state in [MENU,FINISHED] else {}
+
+
 func _wanted(stem: String) -> bool:
 	if stem == "finale":
 		return state == FINISHED
-	return MIXES[state].has(stem) and (_finish < 0 or _finish > HORN+FINALE)
+	return _mix().has(stem) and (_finish < 0 or _finish > HORN+FINALE)
 
 
 func _start(stem: String, at: float) -> void:
@@ -108,7 +114,7 @@ func _start(stem: String, at: float) -> void:
 func _target(stem: String) -> float:
 	if not _wanted(stem):
 		return 0.0
-	var level: float = MIXES[state].get(stem,1.0)
+	var level: float = _mix().get(stem,1.0)
 	match stem:
 		"drums": level *= smoothstep(.12,.6,drive)
 		"bass": level *= .45+.55*smoothstep(.05,.5,drive)

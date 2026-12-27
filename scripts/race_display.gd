@@ -17,6 +17,7 @@ var surface := SubViewport.new()
 var canvas := Control.new()
 var content := {}
 var menu := false
+var watch := false
 var pages := Menu.new()
 var pointer: Pointer
 ## Live numbers for the HUD. Values passed to update_panel take precedence.
@@ -30,8 +31,9 @@ var _size := Vector2.ZERO
 var _buttons: Array[DiegeticButton] = []
 
 
-func build(is_menu: bool) -> void:
+func build(is_menu: bool, depth_tested := false) -> void:
 	menu = is_menu
+	watch = depth_tested
 	var kit := Kit.new(canvas)
 	pages.kit = kit
 	_hud.kit = kit
@@ -44,7 +46,7 @@ func build(is_menu: bool) -> void:
 	add_child(surface)
 	surface.add_child(canvas)
 	canvas.draw.connect(_paint)
-	_fit(Menu.SIZE if menu else Hud.SIZE)
+	_fit(Menu.SIZE if menu else (Hud.WATCH if watch else Hud.SIZE))
 	var face := MeshInstance3D.new()
 	face.mesh = _quad
 	var material := StandardMaterial3D.new()
@@ -54,8 +56,8 @@ func build(is_menu: bool) -> void:
 	material.blend_mode = BaseMaterial3D.BLEND_MODE_PREMULT_ALPHA
 	material.albedo_texture = surface.get_texture()
 	material.disable_fog = true
-	material.no_depth_test = not menu
-	material.render_priority = 12
+	material.no_depth_test = (not menu) and (not depth_tested)
+	material.render_priority = 2 if depth_tested else 12
 	face.material_override = material
 	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(face)
@@ -69,7 +71,10 @@ func _fit(size: Vector2) -> void:
 	surface.size_2d_override = Vector2i(size)
 	var pixel := Menu.SCALE if menu else HUD_SCALE
 	var detail := VR_DETAIL
-	if not get_viewport().use_xr:
+	if watch:
+		pixel = Hud.WATCH_METRES/Hud.WATCH.x
+		detail = 1.0
+	elif not get_viewport().use_xr:
 		# A monitor covers less of the view than a headset, so race panels grow.
 		if not menu:
 			pixel *= DESKTOP_HUD if size == Hud.SIZE else DESKTOP_RESULTS
@@ -92,7 +97,7 @@ func update_panel(values: Dictionary) -> void:
 	_view = next
 	if menu:
 		_sync_buttons()
-	_fit(Menu.SIZE if menu else (Results.SIZE if finished else Hud.SIZE))
+	_fit(Menu.SIZE if menu else (Hud.WATCH if watch else (Results.SIZE if finished else Hud.SIZE)))
 	canvas.queue_redraw()
 	surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 

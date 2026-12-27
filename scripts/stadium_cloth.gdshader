@@ -74,6 +74,5 @@ void fragment() {
 		float chevron = 1. - smoothstep(.10 - fw, .10 + fw, abs(UV.y - .62 + abs(UV.x - .5) * .5));
 		mark = max(top_bar, chevron);
 	}
-	// Slight sunlit fabric vibrancy boost along raised folds.
-	ALBEDO = mix(COLOR.rgb, other, mark) * daylight * 1.04;
+	ALBEDO = mix(COLOR.rgb, other, mark) * daylight * .85;
 }

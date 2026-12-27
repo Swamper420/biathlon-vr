@@ -79,7 +79,7 @@ func _layout(course: BiathlonCourse) -> void:
 		steepest = maxf(steepest, absf(course.track_position(i + 1).y - here.y))
 		_check(absf(course.track_position(i + 1).y - here.y - CoursePath.grade(i + 0.5) * 0.01) < 0.003, "Slope under the skis matches the terrain at %d m" % i)
 		_check(absf(land.height(here.x, here.z) - here.y) < 0.02, "Snow meets the trail at %d m" % i)
-		for site: Vector3 in preload("res://scripts/stadium.gd").SITES:
+		for site: Vector3 in preload("res://scripts/alpine_scenery.gd").SITES:
 			if site.x != 20:
 				_check(Vector2(here.x - site.x, here.z - site.y).length() > 7, "Building beside the trail at %d m" % i)
 		_check(Vector2(here.x, here.z).distance_to(land.POND) > land.POND_RADIUS + 6, "Pond on the trail at %d m" % i)

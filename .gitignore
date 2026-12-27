@@ -13,6 +13,7 @@ release-assets/
 *.swp
 *.log
 *.import
+!assets/**/*.import
 !*.gd
 !*.tscn
 !*.tres

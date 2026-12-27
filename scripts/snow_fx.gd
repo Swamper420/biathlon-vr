@@ -1,8 +1,8 @@
 extends Node3D
 ## Ski spray, pole plants and tracks in the snow for every racer. Two pooled
 ## draws in world space. The GPU ages each instance, so only new ones cost time.
-const FLAKES := 640
-const FLAKES_PERF := 256
+const FLAKES := 840
+const FLAKES_PERF := 320
 const TRACKS := 3000
 const TRACKS_PERF := 900
 const REACH := 48.0
@@ -119,14 +119,14 @@ func tick(delta: float, _racers: Dictionary, views: Dictionary, local_id: int, _
 		var close: bool = view.body.position.distance_squared_to(eye) < reach_sq
 		for i in 2:
 			_cut(view, mark, i, close)
-			if close and view.speed > 1.6:
+			if close and view.speed > 1.4:
 				_spray(view, mark, i, delta, rich, local)
 		if view.plants != mark.plants:
 			mark.plants = view.plants
 			if close:
 				for i in 2:
-					_puff(view.plant_spots[i], minf(1, .35 + view.speed * .08), 3 if high else 2)
-	_powder_node.visible = _flakes > 0 and _clock < _last_birth + 1.1
+					_puff(view.plant_spots[i], minf(1, .38 + view.speed * .085), 4 if high else 2)
+	_powder_node.visible = _flakes > 0 and _clock < _last_birth + 1.25
 	if _powder_node.visible:
 		_powder_material.set_shader_parameter("clock", _clock)
 		_powder_material.set_shader_parameter("head", eye)
@@ -146,13 +146,17 @@ func _poke_local(view: Node3D, eye: Vector3, strength: float) -> void:
 		var tip: Vector3 = view.pole(i) * Vector3(0, -1.4, 0)
 		var ground: float = view.body.position.y
 		if tip.y < ground + .5 and Vector2(tip.x - eye.x, tip.z - eye.z).length() < 2.2:
-			_puff(Vector3(tip.x, ground + .02, tip.z), clampf(strength * .22, .2, .8), 3)
+			_puff(Vector3(tip.x, ground + .02, tip.z), clampf(strength * .24, .22, .85), 4)
 
 
 func _puff(at: Vector3, force: float, count: int) -> void:
 	for i in count:
-		var drift := Vector3(_dice.randf_range(-.6, .6), _dice.randf_range(.35, 1.1), _dice.randf_range(-.6, .6)) * force
-		_emit(at + Vector3.UP * .03, drift, _dice.randf_range(.3, .6), _dice.randf_range(.1, .2) * (.6 + .5 * force), .45, .5)
+		var drift := Vector3(_dice.randf_range(-.65, .65), _dice.randf_range(.38, 1.2), _dice.randf_range(-.65, .65)) * force
+		if i == count - 1 and count >= 3:
+			# Crisp airborne snow crystal fleck kicked up by the pole basket.
+			_emit(at + Vector3.UP * .04, drift * 1.65, _dice.randf_range(.35, .65), _dice.randf_range(.022, .042), .92, 2.2)
+		else:
+			_emit(at + Vector3.UP * .03, drift, _dice.randf_range(.35, .68), _dice.randf_range(.11, .23) * (.6 + .52 * force), .48, .48)
 
 
 func _spray(view: Node3D, mark: Mark, i: int, delta: float, rich: float, local: bool) -> void:
@@ -161,9 +165,9 @@ func _spray(view: Node3D, mark: Mark, i: int, delta: float, rich: float, local: 
 		return
 	var speed: float = view.speed
 	var edge: float = view.ski_edge[i]
-	var bite := clampf(absf(edge) * 2.4, 0, 1)
-	mark.owed[i] += delta * speed * load * (1.6 + 17.0 * bite) * rich
-	var count := mini(int(mark.owed[i]), 5)
+	var bite := clampf(absf(edge) * 2.5, 0, 1)
+	mark.owed[i] += delta * speed * load * (2.2 + 21.0 * bite) * rich
+	var count := mini(int(mark.owed[i]), 7)
 	mark.owed[i] = fmod(mark.owed[i], 1.0)
 	if count == 0:
 		return
@@ -171,15 +175,21 @@ func _spray(view: Node3D, mark: Mark, i: int, delta: float, rich: float, local: 
 	var outward := ski.basis.x * signf(edge)
 	for n in count:
 		# Our own spray leaves the tails, well behind and below the headset.
-		var along := _dice.randf_range(.35, .8) if local else _dice.randf_range(-.3, .8)
-		var at := ski * Vector3(0, .0, along) + outward * .02
-		var toss := outward * (.3 + 1.5 * bite) * _dice.randf_range(.5, 1.2) - ski.basis.z * speed * _dice.randf_range(.08, .26)
-		toss.y += (.4 + 1.7 * bite) * _dice.randf_range(.5, 1.15) * (.5 if local else 1.0)
-		if n % 2 == 0:
-			_emit(at, toss * .8, _dice.randf_range(.5, 1.0), _dice.randf_range(.1, .22) * (.6 + .8 * bite), .3 + .42 * bite, .35)
+		var along := _dice.randf_range(.35, .82) if local else _dice.randf_range(-.3, .82)
+		var at := ski * Vector3(0, .0, along) + outward * .025
+		var toss := outward * (.35 + 1.75 * bite) * _dice.randf_range(.5, 1.25) - ski.basis.z * speed * _dice.randf_range(.08, .28)
+		toss.y += (.42 + 1.85 * bite) * _dice.randf_range(.5, 1.2) * (.52 if local else 1.0)
+		var kind := n % 3
+		if kind == 0:
+			# Billowing alpine carving mist plume.
+			_emit(at, toss * .78, _dice.randf_range(.55, 1.15), _dice.randf_range(.12, .26) * (.62 + .85 * bite), .32 + .46 * bite, .32)
+		elif kind == 1:
+			# Crisp heavy snow crystals arcing cleanly out of the carved groove.
+			_emit(at, toss * 1.85, _dice.randf_range(.32, .60), _dice.randf_range(.022, .048), .96, 2.5)
 		else:
-			# Heavier grains fly on faster arcs through the haze.
-			_emit(at, toss * 1.7, _dice.randf_range(.3, .55), _dice.randf_range(.02, .04), .95, 2.6)
+			# Fine lingering airborne snow dust drifting lazily in the ski wake.
+			var drift := toss * .45 + Vector3(_dice.randf_range(-.35, .35), _dice.randf_range(.18, .55), _dice.randf_range(-.35, .35))
+			_emit(at + Vector3.UP * .04, drift, _dice.randf_range(.75, 1.25), _dice.randf_range(.035, .075), .55 + .25 * bite, .18)
 
 
 func _emit(at: Vector3, velocity: Vector3, life: float, size: float, opacity: float, fall: float) -> void:

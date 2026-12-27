@@ -8,7 +8,7 @@ const HALF := Dsp.HALF
 const CRISP := 32000
 ## Build order: whatever the first seconds of play need comes first.
 const ORDER: Array[String] = [
-	"ui_click", "ui_hover", "rifle_shot", "dry_fire", "bolt_cycle", "target_hit", "target_miss",
+	"ui_click", "ui_hover", "rifle_shot", "smg_shot", "smg_pickup", "stow", "dry_fire", "bolt_cycle", "target_hit", "target_miss",
 	"start_beep", "count", "go", "ski_push", "ski_glide", "heartbeat", "wind",
 	"lap_chime", "alert", "bump", "mag_in", "poles", "pole_plant", "step", "inhale", "exhale", "pass",
 	"rush", "howl", "bolt_open", "bolt_close", "finish_horn", "medal",
@@ -34,6 +34,58 @@ func make(sound: String) -> Array:
 
 func rifle_shot() -> Array:
 	return [_crack(1.0),_crack(1.09)]
+
+
+func smg_shot() -> Array:
+	return [_smg_report(1.0), _smg_report(1.06), _smg_report(0.95)]
+
+
+## Punchy 9mm submachine gun report with crisp mechanical bolt clack and tight tail.
+func _smg_report(size: float) -> AudioStreamWAV:
+	var snap := dsp.decay(dsp.filter(dsp.noise(.12, CRISP), "high", 1150, .7, CRISP), .0002, .004, CRISP)
+	var body := dsp.decay(dsp.filter(dsp.noise(.14, CRISP), "band", 540 * size, .55, CRISP), .0004, .016, CRISP)
+	dsp.mix(snap, body, 0, 2.8)
+	var punch := dsp.decay(dsp.swept(dsp.noise(.14, CRISP), [340.0 * size, 125.0, 68.0], .5, CRISP), .0008, .024, CRISP)
+	dsp.mix(snap, punch, 0, 2.4)
+	var bolt := dsp.strike(.06, [[1480 * size, .34, .009], [2860 * size, .28, .006], [4420 * size, .16, .004]], CRISP)
+	dsp.mix(snap, bolt, int(.014 * CRISP), 1.15)
+	for i in snap.size():
+		snap[i] = tanh(snap[i] * 2.1)
+	var out := dsp.buffer(.42, CRISP)
+	dsp.mix(out, snap, 0)
+	var echo := dsp.filter(snap.duplicate(), "low", 1900, .6, CRISP)
+	for tap: Vector2 in [Vector2(.058, .22), Vector2(.118, .12), Vector2(.205, .055)]:
+		dsp.filter(echo, "low", 1400, .6, CRISP)
+		dsp.mix(out, echo, int(tap.x * size * CRISP), tap.y)
+	return dsp.shot(out, .78, CRISP, .09)
+
+
+func smg_pickup() -> Array:
+	var out := []
+	for i in 2:
+		var data := dsp.buffer(.28)
+		var slide := dsp.swell(dsp.filter(dsp.noise(.09), "band", 2300 + i * 240, 1.1), .55)
+		dsp.mix(data, slide, int(.01 * RATE), .45)
+		var clack1 := dsp.strike(.08, [[1120 + i * 70, .55, .012], [2480, .42, .009], [4120, .24, .005]])
+		var clack2 := dsp.strike(.09, [[860 + i * 50, .65, .014], [1980, .46, .010], [3580, .22, .006]])
+		dsp.mix(data, clack1, int(.032 * RATE), .9)
+		dsp.mix(data, clack2, int(.118 * RATE), 1.0)
+		out.append(dsp.shot(data, .64))
+	return out
+
+
+func stow() -> Array:
+	var out := []
+	for i in 2:
+		var data := dsp.buffer(.24)
+		var thump := dsp.decay(dsp.swept(dsp.noise(.18), [230.0 + i * 20, 110.0, 62.0], .55), .004, .042)
+		dsp.mix(data, thump, 0, 2.2)
+		var brush := dsp.swell(dsp.filter(dsp.noise(.16), "band", 640 + i * 80, .8), .35)
+		dsp.mix(data, brush, int(.012 * RATE), .55)
+		var swivel := dsp.strike(.05, [[1650 + i * 90, .22, .007], [3100, .12, .004]])
+		dsp.mix(data, swivel, int(.045 * RATE), .45)
+		out.append(dsp.shot(dsp.filter(data, "low", 1800, .6), .58, RATE, .05))
+	return out
 
 
 ## A .22 is a short dry snap. The valley answers with darker, later repeats.

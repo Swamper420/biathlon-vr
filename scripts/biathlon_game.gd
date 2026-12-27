@@ -125,8 +125,10 @@ var best_pursuit_time: float = 0.0
 var _camera: XRCamera3D
 var _left_hand: XRController3D
 var _right_hand: XRController3D
+const Smg = preload("res://scripts/submachine_gun.gd")
 var _course: BiathlonCourse
 var _rifle: BiathlonRifle
+var _smg: Smg
 var _sfx: BiathlonSoundFX
 const Display = preload("res://scripts/race_display.gd")
 var _menu_root := Display.new()
@@ -166,6 +168,12 @@ func _ready() -> void:
 	_rifle.fired.connect(_on_rifle_fired)
 	_rifle.handled.connect(_on_rifle_handled)
 	add_child(_rifle)
+	_smg = Smg.new()
+	_smg.fired.connect(_on_smg_fired)
+	_smg.picked_up.connect(_on_smg_picked_up)
+	_smg.dropped.connect(_on_smg_dropped)
+	add_child(_smg)
+	_place_forest_smg()
 	add_child(hands)
 	hands.build(Field.View.COLORS[2])
 	add_child(_projectiles)
@@ -197,6 +205,7 @@ func _apply_settings() -> void:
 	atmosphere.apply(preset,quality)
 	stadium.apply(preset,quality)
 	_sfx.apply_settings()
+	Field.View.tags = GameSettings.value("race_aids") == 1
 	if not _foveation_manual:
 		_apply_foveation_level(3 if quality == 0 else 2)
 
@@ -216,10 +225,34 @@ func _on_rifle_handled(sound: String) -> void:
 		"draw":
 			_sfx.play("poles", -8, 1.35)
 			_haptic(_right_hand, 145, 0.34, 0.04)
+		"stow":
+			_sfx.play("stow", -7, 1.0)
 		"mag_out":
 			_sfx.play("mag_in", -8, 0.8)
 		_:
 			_sfx.play(sound, -8, 1.0)
+
+
+func _place_forest_smg() -> void:
+	if _smg == null:
+		return
+	var p2 := CoursePath.point(65.0)
+	var dir2 := CoursePath.direction(65.0)
+	var right2 := Vector2(-dir2.y, dir2.x)
+	var stand_xz := p2 + right2 * 4.6
+	var stand_pos := Vector3(stand_xz.x, CoursePath.height(65.0), stand_xz.y)
+	var stand_yaw := atan2(-dir2.x, -dir2.y) + PI * 0.5
+	_smg.place_in_forest(stand_pos, stand_yaw)
+
+
+func _on_smg_picked_up() -> void:
+	_sfx.play("smg_pickup", -3.5)
+	_haptic(_right_hand, 175, 0.55, 0.06)
+
+
+func _on_smg_dropped() -> void:
+	_sfx.play("stow", -6.0)
+	_haptic(_right_hand, 95, 0.25, 0.03)
 
 
 ## Stand the player at their real height. The headset is taken to be at eye
@@ -438,6 +471,8 @@ func _begin(mode: String, count: int, ids: Array) -> void:
 	_course.select_lane(lane)
 	_course.reset_targets(false)
 	_rifle.reset_stage(true)
+	if _smg:
+		_smg.reset_pickup()
 	if practice:
 		_sfx.play("start_beep", -2.0)
 	if is_vr_active:
@@ -547,9 +582,24 @@ func _close_menu() -> void:
 func _show_panels() -> void:
 	_menu_root.visible = state == GameState.MENU or menu_open
 	_hud.visible = not _menu_root.visible
-	_wrist_hud.visible = state in [GameState.SKIING, GameState.SHOOTING] and not menu_open
+	_update_wrist_hud_visibility()
 	# Bare hands point at the buttons.
 	_rifle.visible = state in [GameState.SKIING,GameState.SHOOTING] and not (menu_open and is_vr_active)
+	if _smg:
+		_smg.visible = state in [GameState.SKIING,GameState.SHOOTING] and not (menu_open and is_vr_active)
+
+
+func _update_wrist_hud_visibility() -> void:
+	if not is_vr_active or menu_open or not state in [GameState.SKIING, GameState.SHOOTING]:
+		_wrist_hud.visible = false
+		return
+	# Never block the player's view while holding, aiming, bracing, or reloading a weapon.
+	if _rifle.drawn or _rifle.supported or _rifle.manipulating() != "" or (_smg != null and _smg.held):
+		_wrist_hud.visible = false
+		return
+	_wrist_hud.visible = hands.wears_watch()
+	if _wrist_hud.visible:
+		_wrist_hud.global_transform = hands.watch_face()
 
 
 ## Only a solo race can stop. The whole simulation freezes with its clock,
@@ -559,8 +609,9 @@ func _pause(value: bool) -> void:
 		return
 	paused = value
 	var mode := Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
-	for node: Node in [_projectiles,_rifle,_course,impacts,fog]:
-		node.process_mode = mode
+	for node: Node in [_projectiles,_rifle,_smg,_course,impacts,fog]:
+		if node != null:
+			node.process_mode = mode
 	_sfx.glide(0,0,false)
 
 
@@ -770,10 +821,11 @@ func _process(delta: float) -> void:
 	if is_vr_active and fallen > .5:
 		vignette.turned()
 	vignette.tick(delta,is_vr_active and (GameSettings.value("vignette") == 1 or fallen > 0) and state != GameState.MENU,speed)
-	hands.tick(delta,_camera,_left_hand,_right_hand,is_vr_active,_rifle,not poles_down)
+	hands.tick(delta,_camera,_left_hand,_right_hand,is_vr_active,_rifle,not poles_down,_smg)
+	_update_wrist_hud_visibility()
 	atmosphere.tick(delta,_camera,wind_vector,speed)
 	stadium.tick(delta,_feet(),wind_vector)
-	stadium.race_clock(race_time)
+	stadium.race_clock(_until_start() if held() else race_time)
 	snow.tick(delta,field.racers,field.views,lan.local_id,speed)
 	_sfx.tick(delta,state,wind_vector,_camera.global_transform)
 	if _hud_time <= 0 and state != GameState.MENU and not menu_open:
@@ -792,7 +844,7 @@ func _menu_input(delta: float) -> void:
 		_last_trigger_pressed = pressed
 		_repeat_button(delta,pressed)
 		if paused:
-			hands.tick(delta,_camera,_left_hand,_right_hand,true,_rifle,false)
+			hands.tick(delta,_camera,_left_hand,_right_hand,true,_rifle,false,_smg)
 	if state == GameState.MENU and _hud_time <= 0:
 		_hud_time = .09
 		stadium.scoreboard([])
@@ -884,7 +936,11 @@ func _update_body(delta: float) -> void:
 	_breathe()
 	_rifle.set_motion(delta,lungs.chest,lungs.pulse,not Rules.standing(selected_mode,current_lap),false)
 	_update_assist()
-	_rifle.update_pose(_camera,_left_hand,_right_hand,is_vr_active,_ready_to_shoot(),heart_rate_bpm)
+	var smg_held := _smg != null and _smg.held
+	_rifle.update_pose(_camera,_left_hand,_right_hand,is_vr_active,_ready_to_shoot() and not smg_held,heart_rate_bpm)
+	if _smg != null:
+		var smg_enabled := state in [GameState.SKIING, GameState.SHOOTING] and not menu_open and fallen <= 0
+		_smg.update_pose(delta,_camera,_left_hand,_right_hand,is_vr_active,smg_enabled,_rifle.drawn)
 	if state != GameState.FINISHED:
 		fog.tick(delta,_camera,lungs.vapor,ski_velocity,wind_vector.x,field.racers,lan.local_id,race_time)
 
@@ -1256,6 +1312,47 @@ func _affected(action: String, what: Dictionary, sender: int) -> void:
 	_sfx.play("ui_click" if action in ["windage","elevation"] else "bump",-3)
 
 
+func _on_smg_fired(muzzle_pos: Vector3, direction: Vector3) -> void:
+	breath.suppress(.15)
+	_sfx.play("smg_shot", -3.0)
+	impacts.muzzle(muzzle_pos, direction, wind_vector)
+	var bullet := BiathlonProjectile.new()
+	_projectiles.add_child(bullet)
+	bullet.hit_target.connect(_on_smg_hit_target)
+	bullet.missed.connect(_on_smg_missed)
+	bullet.hit_racer.connect(_on_smg_hit_racer)
+	bullet.racers = field.struck
+	bullet.launch(muzzle_pos, direction * Smg.MUZZLE_SPEED, wind_vector)
+
+
+func _on_smg_hit_target(target: BiathlonTarget, hit_pos: Vector3) -> void:
+	if target in _course.targets and target.register_hit():
+		total_hits += 1
+		_sfx.play_at("target_hit", hit_pos, -1.5)
+		impacts.impact(hit_pos, true)
+		_react("hit")
+		_haptic(_right_hand, 230, 0.35, 0.04)
+		if _course.get_hits_count() == BiathlonCourse.TARGET_COUNT and state == GameState.SHOOTING and not stage_done:
+			penalties = 0
+			stage_done = true
+			feedback.banner("CLEAN 5/5!", "SMG SWEEP", true, 3.0)
+			_sfx.play("lap_chime", -2.5)
+			_react("clean")
+	else:
+		_on_smg_missed(hit_pos)
+
+
+func _on_smg_missed(hit_pos: Vector3) -> void:
+	_sfx.play_at("target_miss", hit_pos, -7.0)
+	impacts.impact(hit_pos, false)
+
+
+func _on_smg_hit_racer(id: int, hit_pos: Vector3) -> void:
+	field.act(id, "shoot", {})
+	_sfx.play_at("bump", hit_pos, -1.0)
+	impacts.burst(hit_pos)
+
+
 func _on_rifle_fired(muzzle_pos: Vector3, direction: Vector3) -> void:
 	breath.suppress(.35)
 	logbook.fired(race_time)
@@ -1441,6 +1538,8 @@ func _primary() -> void:
 	elif practice and stage_done:
 		practice_wind = (practice_wind+1) % WINDS.size()
 		_sfx.play("ui_click",-5)
+	elif _smg != null and _smg.held:
+		return
 	elif _ready_to_shoot() and not _rifle.try_fire():
 		_sfx.play("dry_fire",-7)
 
@@ -1480,26 +1579,11 @@ func _build_hud() -> void:
 	_camera.add_child(_hud)
 	_hud.build(false)
 	_hud.position = Vector3(0, -0.22, -2.0)
-	# Diegetic left-wrist VR sports watch: holds full race/range telemetry on the left controller.
+	# The watch is on the glove, so weapons and hands can cover it like any other object.
 	var wrist_parent: Node3D = _left_hand if _left_hand else _camera
 	wrist_parent.add_child(_wrist_hud)
-	_wrist_hud.build(false)
-	_wrist_hud.scale = Vector3.ONE * 0.11
-	_wrist_hud.position = Vector3(0.032, 0.042, 0.058)
-	_wrist_hud.rotation = Vector3(-0.38, 0.52, 0.14)
+	_wrist_hud.build(false, true)
 	_wrist_hud.visible = false
-	var bezel := MeshInstance3D.new()
-	var frame := BoxMesh.new()
-	frame.size = Vector3(2.02, 0.42, 0.06)
-	bezel.mesh = frame
-	bezel.position = Vector3(0, 0.16, -0.04)
-	var bezel_mat := StandardMaterial3D.new()
-	bezel_mat.albedo_color = Color("102235")
-	bezel_mat.roughness = 0.45
-	bezel_mat.metallic = 0.35
-	bezel.material_override = bezel_mat
-	bezel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_wrist_hud.add_child(bezel)
 	# The numbers behind the strings, so the display can size and color each one.
 	var telemetry_source := func() -> Dictionary: return {"speed": ski_velocity,"bpm": heart_rate_bpm,"time": race_time,
 		"penalties": penalties,"loop": on_loop(),"togo": _length()-ski_progress if penalties == 0 and not leaving else 0.0, "finish": current_lap == total_laps,
@@ -1649,13 +1733,19 @@ func _update_hud() -> void:
 		info.hint = notice
 	if is_vr_active and _untracked > .8:
 		info.hint = "Hold both controllers in view"
+		info.urgent = info.hint
 	info.alert = notice_time > 0 or penalties > 0
 	var glance := info.duplicate()
 	glance.wrist = false
+	glance.aids = practice or GameSettings.value("race_aids") == 1
+	glance.aiming = _rifle.drawn or (_smg != null and _smg.held)
 	_hud.update_panel(glance)
-	var watch := info.duplicate()
-	watch.wrist = true
-	_wrist_hud.update_panel(watch)
+	var top := "LAP %d/%d" % [mini(current_lap+int(leaving),total_laps),total_laps]
+	if practice:
+		top = "RANGE"
+	elif state == GameState.SHOOTING:
+		top = "MAT %d" % (lane+1)
+	_wrist_hud.update_panel({"wrist": true,"top": top})
 
 
 func _update_results() -> void:
